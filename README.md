@@ -10,6 +10,8 @@ Features - I had a solid thin black border around each photo so I added that. No
 
 *** The only weird little quirk is that if you want to use a custom background, i think you need to set fit to blur and then all the rest of the settings make sense. In the background chooser area, blur is an option along with whatever pictures you drop in the .backgrounds folder.
 
+Based off of 3.39.0 (2026-12-17) because that is the latest one that was available. Im not sure how new features and things will interact with this or really how to even do merges with other code without issues so I'll probably leave it at this version from the original for the time being.
+
 ----- Converting Videos -------
 Handbrake
 start with fast 720p
