@@ -6,6 +6,8 @@ FastStone Photo Resizer - This thing is the only thing i have found to quickly g
 
 Handbrake - This is also a nice free software for the video portion. below is the settings i use to get it down to a playable but good looking format for the RPI3B.
 
+Features - I had a solid thin black border around each photo so I added that. No effects on it or anything. Added custom background images and background image chooser. I have a wood frame and like a dark wood background on the photos so it all matches. Themes, in addition to custom backgrounds, I asked AI to try and add dynamic borders so for example I added a wood background with christmas decorations and then around each photo is garland and a bow for christmas. You can add as many custom ones as you'd like. I basically just ask AI with the christmas example to take them and make lets say a holloween one. Once its created, drop it in the folder and it shows up so on your phone you can quickly change the background and border for themes. Because of the big TV, i really like portait pairs so portrait photos show up side by side. It files what it uses so it doesn't repeat based on settings you choose.
+
 ----- Converting Videos -------
 Handbrake
 start with fast 720p
