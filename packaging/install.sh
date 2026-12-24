@@ -2,7 +2,7 @@
 #
 # picframe3 installer for Raspberry Pi OS (Bookworm / Trixie, 64-bit).
 #
-#   curl -fsSL https://raw.githubusercontent.com/sapnho/Digital-Picture-Frame-Pi-2026/main/packaging/install.sh | bash
+#   curl -fsSL https://raw.githubusercontent.com/tjtsizzle/Digital-Picture-Frame-Pi-2026-pi3/pi3/packaging/install.sh | bash
 #
 # Or, from an unpacked source tree:   bash packaging/install.sh
 #
@@ -109,8 +109,8 @@ else
   die "sudo is not installed and you are not root"
 fi
 
-REPO="${PICFRAME_REPO:-sapnho/Digital-Picture-Frame-Pi-2026}"
-BRANCH="${PICFRAME_BRANCH:-main}"
+REPO="${PICFRAME_REPO:-tjtsizzle/Digital-Picture-Frame-Pi-2026-pi3}"
+BRANCH="${PICFRAME_BRANCH:-pi3}"
 ARCHIVE="${PICFRAME_ARCHIVE:-https://github.com/$REPO/archive/refs/heads/$BRANCH.tar.gz}"
 
 # Where does the source come from? Three cases, in order:
@@ -235,6 +235,8 @@ OPTIONAL_PACKAGES=(
   gir1.2-gst-plugins-base-1.0
   gstreamer1.0-plugins-base gstreamer1.0-plugins-good
   gstreamer1.0-libav gstreamer1.0-alsa      # …and video playback
+  v4l-utils                                 # cec-ctl: switches a television off and on
+  ffmpeg                                    # converts clips a Pi 3 cannot decode
   locales                                   # dates in the owner's language
   polkitd                                   # lets the frame mend Wi-Fi and power off
 )

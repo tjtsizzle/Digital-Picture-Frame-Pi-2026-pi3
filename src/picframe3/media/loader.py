@@ -38,6 +38,8 @@ class PreparedSlide:
     #: fractions (x, y, width, height from the top left).  None plays it
     #: over the whole screen.
     video_window: tuple[float, float, float, float] | None = None
+    #: Border artwork that reaches into that window, to go over the film.
+    video_decor: Image.Image | None = None
 
     @property
     def primary(self) -> PhotoMeta:
@@ -120,6 +122,7 @@ class SlideLoader:
             is_video=True,
             video_path=primary.path,
             video_window=image.info["picframe3_window"],
+            video_decor=image.info.get("picframe3_decor"),
         )
 
     # -- async API ---------------------------------------------------------

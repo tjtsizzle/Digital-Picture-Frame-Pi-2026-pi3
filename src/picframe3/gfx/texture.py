@@ -106,7 +106,7 @@ class Texture:
         tex = cls(width, height, srgb=srgb)
         gl.glBindTexture(gl.TEXTURE_2D, tex.id)
         gl.glPixelStorei(gl.UNPACK_ALIGNMENT, 1)
-        internal = gl.SRGB8_ALPHA8 if srgb else gl.RGBA8
+        internal = gl.rgba_format(srgb)
         gl.glTexImage2D(gl.TEXTURE_2D, 0, internal, width, height, 0,
                         gl.RGBA, gl.UNSIGNED_BYTE, _pixels(data))
         tex._configure(mipmap, anisotropy)
@@ -118,7 +118,10 @@ class Texture:
         return cls.from_bytes(1, 1, bytes(rgba), srgb=False, mipmap=False)
 
     def _configure(self, mipmap: bool, anisotropy: float) -> None:
-        if mipmap:
+        # Pictures are prepared at the screen's size and only ever magnified, so
+        # on ES 2 the mipmaps would cost a third more memory and a pass over
+        # the whole picture at the very moment a transition starts.
+        if mipmap and not gl.is_es2():
             gl.glGenerateMipmap(gl.TEXTURE_2D)
             gl.glTexParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR)
         else:
@@ -134,7 +137,7 @@ class Texture:
         """Allocate storage for a texture that will be refilled every frame."""
         tex = cls(width, height, srgb=srgb)
         gl.glBindTexture(gl.TEXTURE_2D, tex.id)
-        internal = gl.SRGB8_ALPHA8 if srgb else gl.RGBA8
+        internal = gl.rgba_format(srgb)
         gl.glTexImage2D(gl.TEXTURE_2D, 0, internal, width, height, 0,
                         gl.RGBA, gl.UNSIGNED_BYTE, None)
         tex._configure(mipmap=False, anisotropy=1.0)
@@ -154,7 +157,7 @@ class Texture:
         gl.glPixelStorei(gl.UNPACK_ALIGNMENT, 1)
         pixels = _pixels(data)
         if (w, h) != (self.width, self.height):
-            internal = gl.SRGB8_ALPHA8 if self.srgb else gl.RGBA8
+            internal = gl.rgba_format(self.srgb)
             gl.glTexImage2D(gl.TEXTURE_2D, 0, internal, w, h, 0,
                             gl.RGBA, gl.UNSIGNED_BYTE, pixels)
             self.width, self.height = w, h
@@ -162,6 +165,16 @@ class Texture:
             gl.glTexSubImage2D(gl.TEXTURE_2D, 0, 0, 0, w, h,
                                gl.RGBA, gl.UNSIGNED_BYTE, pixels)
         gl.glBindTexture(gl.TEXTURE_2D, 0)
+
+    def resize(self, width: int, height: int) -> None:
+        """Give the texture a new size; its contents are undefined afterwards."""
+        if (width, height) == (self.width, self.height):
+            return
+        gl.glBindTexture(gl.TEXTURE_2D, self.id)
+        gl.glTexImage2D(gl.TEXTURE_2D, 0, gl.rgba_format(self.srgb), width, height, 0,
+                        gl.RGBA, gl.UNSIGNED_BYTE, None)
+        gl.glBindTexture(gl.TEXTURE_2D, 0)
+        self.width, self.height = width, height
 
     # -- use ---------------------------------------------------------------
     def bind(self, unit: int = 0) -> None:

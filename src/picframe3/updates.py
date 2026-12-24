@@ -50,8 +50,11 @@ BRANCH = "main"
 LATEST_URL = f"https://raw.githubusercontent.com/{REPO}/{BRANCH}/pyproject.toml"
 #: The update as the README and INSTALL.md give it, for a frame that cannot
 #: update itself from the page.
-INSTALL_COMMAND = (f"curl -fsSL https://raw.githubusercontent.com/{REPO}/{BRANCH}"
-                   f"/packaging/install.sh | bash")
+#: This is the Pi 3 port.  The original on GitHub does not start on a Pi 3, so
+#: it must never be installed over this one -- neither by the button nor by a
+#: command copied from the page.
+PI3_PORT = True
+INSTALL_COMMAND = "curl -fsSL https://raw.githubusercontent.com/tjtsizzle/Digital-Picture-Frame-Pi-2026-pi3/pi3/packaging/install.sh | bash"
 
 #: Once a day is plenty for a picture frame, and kind to GitHub.
 CHECK_INTERVAL = 24 * 3600.0
@@ -265,7 +268,7 @@ class UpdateCheck:
                  fetch: Callable[[], str] = fetch_latest,
                  directory: str | None = None,
                  first_delay: float = FIRST_CHECK_DELAY) -> None:
-        self.enabled = enabled
+        self.enabled = enabled and not PI3_PORT
         self.current = current
         self._fetch = fetch
         self._dir = directory
@@ -359,6 +362,8 @@ class UpdateCheck:
         systemd to start it, and a frame that systemd is running -- the helper
         restarts the service, which does nothing for a frame started by hand.
         """
+        if PI3_PORT:
+            return False
         now = time.monotonic()
         if self._can_install is None or now - self._can_install_read >= 60.0:
             self._can_install = bool(
@@ -375,6 +380,8 @@ class UpdateCheck:
         Minutes on a Pi; the settings page follows along through the status
         file, which the helper writes as it goes.
         """
+        if PI3_PORT:
+            raise UpdateError("this is the Pi 3 version; install a newer copy of it over SSH.")
         if not self.can_install():
             raise UpdateError(
                 "this frame cannot update itself yet. Run the update once over "

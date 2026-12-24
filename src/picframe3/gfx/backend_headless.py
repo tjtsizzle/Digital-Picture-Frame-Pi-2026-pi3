@@ -27,15 +27,17 @@ class HeadlessBackend(Backend):
         egl.initialize(self._dpy)
         egl.check(egl.libegl.eglBindAPI(egl.OPENGL_ES_API), "eglBindAPI")
 
-        config = egl.choose_config(
-            self._dpy,
-            [
-                egl.SURFACE_TYPE, egl.PBUFFER_BIT,
-                egl.RENDERABLE_TYPE, egl.OPENGL_ES3_BIT,
-                egl.RED_SIZE, 8, egl.GREEN_SIZE, 8, egl.BLUE_SIZE, 8, egl.ALPHA_SIZE, 8,
-            ],
-        )
-        self._ctx = egl.create_context(self._dpy, config, 3, 0)
+        def pick_config(es_bit: int):
+            return egl.choose_config(
+                self._dpy,
+                [
+                    egl.SURFACE_TYPE, egl.PBUFFER_BIT,
+                    egl.RENDERABLE_TYPE, es_bit,
+                    egl.RED_SIZE, 8, egl.GREEN_SIZE, 8, egl.BLUE_SIZE, 8, egl.ALPHA_SIZE, 8,
+                ],
+            )
+
+        _config, self._ctx = egl.create_best_context(self._dpy, pick_config)
         egl.make_current(self._dpy, None, None, self._ctx)
 
         self.info = DisplayInfo(
@@ -49,10 +51,14 @@ class HeadlessBackend(Backend):
         # Colour target the renderer draws into.
         self._tex = gl.gen(gl.glGenTextures)
         gl.glBindTexture(gl.TEXTURE_2D, self._tex)
-        gl.glTexImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, width, height, 0,
+        gl.glTexImage2D(gl.TEXTURE_2D, 0, gl.rgba_format(False), width, height, 0,
                         gl.RGBA, gl.UNSIGNED_BYTE, None)
         gl.glTexParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR)
         gl.glTexParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR)
+        # ES 2 only samples a texture whose size is not a power of two when it
+        # clamps and has no mipmaps.
+        gl.glTexParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE)
+        gl.glTexParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE)
         self._fbo = gl.gen(gl.glGenFramebuffers)
         gl.glBindFramebuffer(gl.FRAMEBUFFER, self._fbo)
         gl.glFramebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, self._tex, 0)

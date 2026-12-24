@@ -16,6 +16,7 @@ from pathlib import Path
 
 from PIL import Image, ImageFile, ImageFilter, ImageOps
 
+from . import border as border_module
 from . import mat as mat_module
 from . import shrink as shrink_module
 from .metadata import PhotoMeta
@@ -62,6 +63,15 @@ class PrepareOptions:
     blur_amount: float = 20.0
     blur_zoom: float = 1.06
     blur_dim: float = 0.55            # 0 = black edges, 1 = full-strength mirror
+    blur_border: int = 0              # pixels at 1080p; 0 = no border
+    blur_border_color: tuple[int, int, int] = (0, 0, 0)
+    blur_margin: int = 50             # backdrop outside the border, likewise
+    blur_image: str = ""              # a backdrop of the owner's own
+    border_style: str = ""            # artwork around each picture, likewise
+    border_size: float = 1.0
+    border_topper: bool = True
+    border_shadow: bool = True
+    border_folder: str = ""
     mat_style: mat_module.MatStyle = None  # type: ignore[assignment]
     portrait_pairs: bool = False
     #: Put a video in a mat when a photograph of its shape would get one
@@ -219,8 +229,31 @@ def _fit_contain(img: Image.Image, size: tuple[int, int],
     return canvas
 
 
-def _fit_blur(img: Image.Image, size: tuple[int, int], opts: PrepareOptions) -> Image.Image:
-    """Letterbox against a blurred, zoomed copy of the picture itself."""
+#: The owner's backdrop, ready at one size: it is the same for every picture.
+_backdrop: tuple[tuple, Image.Image] | None = None
+
+
+def _own_backdrop(path: str, size: tuple[int, int], max_pixels: int) -> Image.Image | None:
+    """``viewer.blur_image`` filling ``size``, or None when it cannot be read."""
+    global _backdrop
+    file = Path(path.strip()).expanduser()
+    try:
+        key = (str(file), file.stat().st_mtime_ns, size)
+        cached = _backdrop
+        if cached is None or cached[0] != key:
+            image = open_oriented(str(file), target=size, max_pixels=max_pixels)
+            if image is None:
+                raise OSError("not a picture that can be opened")
+            cached = (key, ImageOps.fit(image.convert("RGB"), size, method=Image.LANCZOS))
+            _backdrop = cached
+        return cached[1].copy()
+    except (OSError, TooLargeToDecode) as exc:
+        _log.warning("background picture %s: %s; using a blurred copy", file, exc)
+        return None
+
+
+def _blurred_backdrop(img: Image.Image, size: tuple[int, int],
+                      opts: PrepareOptions) -> Image.Image:
     # Blur at a small size and enlarge: visually identical to a huge-radius
     # Gaussian, and roughly two orders of magnitude cheaper.
     small_w = 96
@@ -237,9 +270,78 @@ def _fit_blur(img: Image.Image, size: tuple[int, int], opts: PrepareOptions) -> 
     if opts.blur_dim < 1.0:
         dark = Image.new("RGB", size, (0, 0, 0))
         back = Image.blend(dark, back, max(0.0, min(1.0, opts.blur_dim)))
-    scaled = ImageOps.contain(img, size, method=Image.LANCZOS)
-    back.paste(scaled, ((size[0] - scaled.width) // 2, (size[1] - scaled.height) // 2))
     return back
+
+
+def _backdrop_for(img: Image.Image, size: tuple[int, int],
+                  opts: PrepareOptions) -> Image.Image:
+    back = None
+    if opts.blur_image.strip():
+        back = _own_backdrop(opts.blur_image, size, opts.max_decode_pixels)
+    return _blurred_backdrop(img, size, opts) if back is None else back
+
+
+def _lay_out(ratios: Sequence[float], size: tuple[int, int], border: int,
+             margin: int) -> tuple[int, list[int]]:
+    """The common height, and the widths, that fit pictures side by side."""
+    count = len(ratios)
+    height = min(size[1] - 2 * (margin + border),
+                 (size[0] - (count + 1) * margin - 2 * count * border) / sum(ratios))
+    return max(1, round(height)), [max(1, round(height * r)) for r in ratios]
+
+
+def _on_backdrop(pictures: Sequence[Image.Image], size: tuple[int, int],
+                 opts: PrepareOptions) -> Image.Image:
+    """Whole pictures on a backdrop, each in its border and its decoration."""
+    back = _backdrop_for(pictures[0], size, opts)
+    unit = min(size) / 1080
+    style = border_module.load(opts.border_style, opts.border_folder)
+    border = round(opts.blur_border * unit)
+    framed = border > 0 or style is not None or len(pictures) > 1
+    margin = round(opts.blur_margin * unit) if framed else 0
+    limit = max(0, min(size) // 3 - border)
+    margin = min(margin, limit)
+    ratios = [p.width / p.height for p in pictures]
+    height, widths = _lay_out(ratios, size, border, margin)
+    scale = 1.0
+    if style is not None:
+        # Make room for artwork that reaches further out than the margin.
+        scale = style.scale_for(min(widths), height, opts.border_size, unit)
+        reach = style.outreach(scale, opts.border_topper) - border // 2
+        if reach > margin:
+            margin = min(reach, limit)
+            height, widths = _lay_out(ratios, size, border, margin)
+    x = (size[0] - sum(widths) - 2 * border * len(widths) - margin * (len(widths) - 1)) // 2
+    y = (size[1] - height) // 2
+    boxes = []
+    for picture, width in zip(pictures, widths, strict=True):
+        if border > 0:
+            back.paste(tuple(opts.blur_border_color),
+                       (x, y - border, x + width + 2 * border, y + height + border))
+        back.paste(picture.convert("RGB").resize((width, height), Image.LANCZOS),
+                   (x + border, y))
+        half = border - border // 2
+        boxes.append(((x + half, y - border + half,
+                       x + 2 * border + width - half, y + height + border - half), scale))
+        left = x + border
+        x += width + 2 * border + margin
+    if style is not None:
+        layer = border_module.draw(size, boxes, style, topper=opts.border_topper,
+                                   shadow=opts.border_shadow)
+        back.paste(layer, (0, 0), layer)
+        if len(pictures) == 1:
+            # A video is drawn over its window, so it needs this part again.
+            back.info["picframe3_decor"] = layer.crop((left, y, left + widths[0], y + height))
+    if len(pictures) == 1:
+        # Where the picture itself sits, as fractions: a video plays in there.
+        back.info["picframe3_window"] = (left / size[0], y / size[1],
+                                         widths[0] / size[0], height / size[1])
+    return back
+
+
+def _fit_blur(img: Image.Image, size: tuple[int, int], opts: PrepareOptions) -> Image.Image:
+    """The whole picture, optionally in a border, on a backdrop."""
+    return _on_backdrop([img], size, opts)
 
 
 def pair_portraits(a: Image.Image, b: Image.Image, gap: int = 12,
@@ -276,6 +378,24 @@ def pick_auto_fit(choices: Sequence[str], seed: str = "") -> str:
     return random.Random(seed).choice(wanted)
 
 
+def _video_on_backdrop(meta: PhotoMeta, screen_size: tuple[int, int],
+                       opts: PrepareOptions) -> bool:
+    """Whether a video is laid out like a photograph in its solid border.
+
+    Follows the photographs: whenever one of this shape would be shown on the
+    backdrop with a border, or on the owner's own background picture.
+    """
+    if opts.blur_border <= 0 and not opts.blur_image.strip() and not opts.border_style:
+        return False
+    fit = opts.fit
+    if fit == "auto":
+        if mat_module.should_mat(meta.display_size, screen_size, opts.mat_style.tolerance):
+            fit = pick_auto_fit(opts.fit_choices, meta.path)
+        else:
+            fit = opts.fit_close
+    return fit == "blur"
+
+
 def video_gets_mat(meta: PhotoMeta, screen_size: tuple[int, int],
                    opts: PrepareOptions) -> bool:
     """Whether a video goes in a mat, decided as for a photo of its shape.
@@ -285,10 +405,12 @@ def video_gets_mat(meta: PhotoMeta, screen_size: tuple[int, int],
     from ``fit_choices`` is the mat.  Ken Burns does not count: videos are
     never panned.
     """
-    if not opts.mat_videos:
-        return False
     width, height = meta.display_size
     if width <= 0 or height <= 0:
+        return False
+    if _video_on_backdrop(meta, screen_size, opts):
+        return True
+    if not opts.mat_videos:
         return False
     if opts.fit == "mat":
         return True
@@ -310,6 +432,10 @@ def video_mat(meta: PhotoMeta, poster: Image.Image | None,
     width, height = meta.display_size
     if poster is None:
         poster = Image.new("RGB", (max(1, width), max(1, height)), (0, 0, 0))
+    if _video_on_backdrop(meta, screen_size, opts):
+        out = _fit_blur(poster.convert("RGB"), screen_size, opts)
+        out.info["picframe3_fit"] = "blur"
+        return out
     out = mat_module.apply([poster.convert("RGB")], screen_size, opts.mat_style,
                            seed=meta.path)
     x, y, w, h = out.info["picframe3_windows"][0]
@@ -365,6 +491,13 @@ def prepare(
     if opts.kenburns_pan:
         fit = "pan"
 
+    if len(loaded) > 1 and fit == "blur" and (opts.blur_border > 0 or opts.border_style):
+        # Each in its own border, with backdrop between them.
+        out = _on_backdrop(loaded[:2], target, opts)
+        out.info["picframe3_fit"] = fit
+        for img in loaded:
+            img.close()
+        return out
     if len(loaded) > 1 and fit != "mat":
         merged = pair_portraits(loaded[0], loaded[1], background=opts.background)
         loaded = [merged]

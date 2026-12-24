@@ -7,6 +7,7 @@ Every control surface produces the same command. The actions are:
 | action | payload | meaning |
 |---|---|---|
 | `next`, `previous` | — | move through the playlist |
+| `reshuffle` | — | start a new round now, in a new order |
 | `pause`, `resume`, `toggle_pause` | — | hold the current picture |
 | `jump` | `{"id": 42}` or `{"path": "/…/a.jpg"}` | show a specific picture |
 | `delete` | — | move the current picture to `library.deleted_folder` |

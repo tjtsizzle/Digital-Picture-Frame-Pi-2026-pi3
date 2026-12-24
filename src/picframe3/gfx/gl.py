@@ -65,6 +65,7 @@ CLAMP_TO_EDGE = 0x812F
 MIRRORED_REPEAT = 0x8370
 
 RGBA = 0x1908
+LUMINANCE = 0x1909
 RGB = 0x1907
 RED = 0x1903
 RG = 0x8227
@@ -134,6 +135,7 @@ _protos = {
     "glDeleteShader": (None, [ctypes.c_uint]),
     "glCreateProgram": (ctypes.c_uint, []),
     "glAttachShader": (None, [ctypes.c_uint, ctypes.c_uint]),
+    "glBindAttribLocation": (None, [ctypes.c_uint, ctypes.c_uint, ctypes.c_char_p]),
     "glLinkProgram": (None, [ctypes.c_uint]),
     "glGetProgramiv": (None, [ctypes.c_uint, ctypes.c_uint, _P(ctypes.c_int)]),
     "glGetProgramInfoLog": (None, [ctypes.c_uint, ctypes.c_int, _P(ctypes.c_int), ctypes.c_char_p]),
@@ -225,6 +227,10 @@ def get_int(name: int) -> int:
 
 def extensions() -> set[str]:
     """GLES 3 replaced the single ``GL_EXTENSIONS`` string with indexed queries."""
+    if is_es2():
+        # NUM_EXTENSIONS is an invalid enum on ES 2, and asking for it would
+        # leave a GL error behind for the next innocent caller to find.
+        return set(get_string(EXTENSIONS).split())
     try:
         count = get_int(NUM_EXTENSIONS)
         if count:
@@ -234,10 +240,34 @@ def extensions() -> set[str]:
     return set(get_string(EXTENSIONS).split())
 
 
-#: picframe3's shaders are ES 3.00.  The Raspberry Pi 4, 400 and 5 provide
-#: OpenGL ES 3.1 through Mesa's v3d driver; the Pi 2, 3 and Zero 2 W have
-#: VideoCore IV and stop at 2.0.
-REQUIRED_ES_VERSION = (3, 0)
+#: The Raspberry Pi 4, 400 and 5 provide OpenGL ES 3.1 through Mesa's v3d
+#: driver; the Pi 2, 3 and Zero 2 W have VideoCore IV and stop at 2.0.  This
+#: port draws on both: see :mod:`picframe3.gfx.es2` for what changes on 2.0.
+REQUIRED_ES_VERSION = (2, 0)
+
+#: Which of the two the current context is.  Set once, by whoever created the
+#: context (egl.create_best_context), and read by everything that draws.
+_ES2 = False
+
+
+def set_es2(value: bool) -> None:
+    global _ES2
+    _ES2 = bool(value)
+
+
+def is_es2() -> bool:
+    return _ES2
+
+
+def rgba_format(srgb: bool) -> int:
+    """The internal format for an 8-bit RGBA texture.
+
+    ES 2 has no sized formats and no sRGB textures: there the internal format
+    must equal the external one, and the shaders do the decoding.
+    """
+    if _ES2:
+        return RGBA
+    return SRGB8_ALPHA8 if srgb else RGBA8
 
 
 def parse_es_version(version_string: str) -> tuple[int, int] | None:

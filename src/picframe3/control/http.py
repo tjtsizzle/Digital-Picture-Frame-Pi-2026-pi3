@@ -610,8 +610,16 @@ class HttpServer:
             viewer = self.app.config.viewer
             languages = await _in_thread(locales.options, viewer.locale,
                                          viewer.date_format)
+            from ..media import backgrounds, border
+
+            borders = await _in_thread(border.options, self.app.border_folder(),
+                                       viewer.border_style)
             return schema(self.app.config,
-                          extra_options={"folders": options, "locales": languages})
+                          extra_options={"folders": options, "locales": languages,
+                                         "backgrounds": await _in_thread(
+                                             backgrounds.listing,
+                                             self.app.config.library.picture_folders),
+                                         "borders": borders})
 
         @api.patch("/api/config", dependencies=guard)
         async def patch_config(body: dict, persist: bool = Query(False)):
@@ -914,6 +922,19 @@ class HttpServer:
                 raise HTTPException(404, "not found")
             return await _thumbnail_response(record.path, bool(record.is_video),
                                              versioned=bool(v))
+
+        @api.get("/api/backgrounds/thumb", dependencies=guard)
+        async def background_thumb(name: str = Query(...), v: str = Query("")):
+            """A thumbnail of one picture in the .background folder."""
+            from ..media import backgrounds
+
+            folders = self.app.config.library.picture_folders
+            # Only a name the listing itself gave out: never a path.
+            known = await _in_thread(backgrounds.listing, folders)
+            if not any(item["name"] == name for item in known):
+                raise HTTPException(404, "not found")
+            return await _thumbnail_response(
+                os.path.join(backgrounds.folder(folders), name), False, versioned=bool(v))
 
         @api.get("/api/library/photo/{file_id}/file", dependencies=guard)
         async def original(file_id: int):

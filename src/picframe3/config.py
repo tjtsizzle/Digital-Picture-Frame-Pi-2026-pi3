@@ -109,6 +109,22 @@ class ViewerConfig:
     blur_amount: float = 20.0
     blur_zoom: float = 1.06
     blur_dim: float = 0.55
+    #: With ``fit: blur``: a solid border around the picture, in pixels at
+    #: 1080p (0 = none), its colour, and how much backdrop stays visible
+    #: outside it on the tightest side.
+    blur_border: int = 0
+    blur_border_color: list[int] | None = None
+    blur_margin: int = 50
+    #: A picture of your own as the backdrop, instead of the blurred copy.
+    blur_image: str = ""
+    #: Artwork around each picture, also with ``fit: blur``: a preset or one of
+    #: the owner's own (see media/border.py).  Empty is none.
+    border_style: str = ""
+    border_size: float = 1.0
+    border_topper: bool = True
+    border_shadow: bool = True
+    #: Where one's own styles are; empty = .borders in the first picture folder.
+    border_folder: str = ""
     #: Never enlarge a small picture by more than this; beyond it the frame
     #: falls back to a blur-fill rather than showing a soft, stretched image.
     upscale_limit: float = 2.5
@@ -382,6 +398,9 @@ class PowerConfig:
     #: per weekday name or "all".
     schedule: dict = field(default_factory=dict)
     dim_schedule: dict = field(default_factory=dict)   # {"21:00-23:00": 0.4}
+    #: Also switch the television itself off and on, over HDMI (CEC).
+    tv_cec: bool = False
+    tv_cec_device: str = "/dev/cec0"
     #: Named ``enabled`` rather than ``on`` on purpose: YAML 1.1 reads a bare
     #: ``on:`` key as the boolean True, which silently loses the setting.
     enabled: bool = True

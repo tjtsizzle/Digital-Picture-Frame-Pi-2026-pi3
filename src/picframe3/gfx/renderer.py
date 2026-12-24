@@ -17,7 +17,7 @@ import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
 
-from . import gl, transitions
+from . import es2, gl, transitions
 from .backend import Backend
 from .program import Program, ShaderError
 from .texture import Texture
@@ -281,7 +281,11 @@ class Renderer:
         #: deterministic, so remembering it turns "a full compile every frame,
         #: for ever" into one compile and one log line.
         self._failed_programs: set[str] = set()
-        self._overlay_prog = Program(OVERLAY_VERT, OVERLAY_FRAG, "overlay")
+        self._overlay_prog = Program(
+            OVERLAY_VERT, es2.OVERLAY_FRAG if gl.is_es2() else OVERLAY_FRAG, "overlay")
+        #: ES 2 only: one picture, no transition.  See es2.STILL_FRAG.
+        self._still_prog: Program | None = None
+        self._yuv: es2.YuvPainter | None = None
         self._quad = self._make_quad()
         self._blank = Texture.solid((0, 0, 0, 255))
 
@@ -410,13 +414,39 @@ class Renderer:
         self._inset_prog.use()
         self._inset_tex.bind(0)
         self._inset_prog.set1i("u_tex", 0)
-        gl.glBindVertexArray(self._quad)
+        self._bind_quad()
         gl.glDrawArrays(gl.TRIANGLE_STRIP, 0, 4)
         # Back to whatever the backend draws on, at its own size.
         self.backend.begin_frame()
         return True
 
+    def paint_video_yuv(self, slide: Slide, frame,
+                        window: tuple[float, float, float, float] | None,
+                        decor=None) -> bool:
+        """Draw one planar video frame into the slide's own picture (ES 2).
+
+        The GPU turns YUV into RGB here.  Doing that on the CPU instead makes
+        every 1080p frame 8 MB rather than 3, and a Pi 3 has neither the
+        processor nor the memory bandwidth to spare for it.  Without a
+        ``window`` the film takes the whole picture.
+        """
+        target = slide.texture
+        if window is None:
+            target.resize(frame.width, frame.height)
+            slide.flip_v = False
+            window = (0.0, 0.0, 1.0, 1.0)
+        if self._yuv is None:
+            self._yuv = es2.YuvPainter(self._bind_quad)
+        ok = self._yuv.paint(target, frame, window)
+        if ok and decor is not None:
+            self._yuv.paint_decor(target, window, decor)
+        self.backend.begin_frame()
+        return ok
+
     def _free_inset(self) -> None:
+        if self._yuv is not None:
+            self._yuv.close()
+            self._yuv = None
         if self._inset_tex is not None:
             self._inset_tex.close()
             self._inset_tex = None
@@ -444,7 +474,7 @@ class Renderer:
         tex.bind(0)
         prog.set1i("u_tex", 0)
         prog.set1i("u_turn", self._rotate)
-        gl.glBindVertexArray(self._quad)
+        self._bind_quad()
         gl.glDrawArrays(gl.TRIANGLE_STRIP, 0, 4)
 
     def capture(self):
@@ -461,6 +491,13 @@ class Renderer:
     # -- geometry ----------------------------------------------------------
     def _make_quad(self) -> int:
         verts = gl.floats([0.0, 0.0, 1.0, 0.0, 0.0, 1.0, 1.0, 1.0])
+        if gl.is_es2():
+            # No vertex array objects in ES 2; _bind_quad sets the attribute.
+            self._vbo = gl.gen(gl.glGenBuffers)
+            gl.glBindBuffer(gl.ARRAY_BUFFER, self._vbo)
+            gl.glBufferData(gl.ARRAY_BUFFER, ctypes.sizeof(verts), ctypes.byref(verts),
+                            gl.STATIC_DRAW)
+            return 0
         vao = gl.gen(gl.glGenVertexArrays)
         gl.glBindVertexArray(vao)
         vbo = gl.gen(gl.glGenBuffers)
@@ -473,6 +510,20 @@ class Renderer:
         # The slide pass wants a -1..1 quad; reuse the same buffer by letting
         # the vertex shader map it, so only one VAO exists.
         return vao
+
+    def _bind_quad(self) -> None:
+        if gl.is_es2():
+            gl.glBindBuffer(gl.ARRAY_BUFFER, self._vbo)
+            gl.glEnableVertexAttribArray(0)
+            gl.glVertexAttribPointer(0, 2, gl.FLOAT, gl.FALSE, 0, None)
+        else:
+            gl.glBindVertexArray(self._quad)
+
+    def _background(self) -> list[float]:
+        """The background colour in the light space the slide shaders blend in."""
+        if gl.is_es2():
+            return [c * c for c in self.background[:3]]
+        return [_srgb_to_linear(c) for c in self.background[:3]]
 
     def _program(self, name: str) -> Program:
         prog = self._programs.get(name)
@@ -506,7 +557,8 @@ class Renderer:
         """Start a transition from whatever is on screen to ``slide``."""
         name = transition or self.transition_name
         if name == "random":
-            name = random.choice(self.transition_pool or transitions.RANDOM_POOL)
+            name = random.choice(self.transition_pool or
+                                 (es2.RANDOM_POOL if gl.is_es2() else transitions.RANDOM_POOL))
         if name not in transitions.TRANSITIONS:
             _log.warning("unknown transition %r; using fade", name)
             name = "fade"
@@ -583,7 +635,7 @@ class Renderer:
         if canvas is not None:
             gl.glBindFramebuffer(gl.FRAMEBUFFER, canvas[0])
             gl.glViewport(0, 0, self.width, self.height)
-        bg = [_srgb_to_linear(c) for c in self.background[:3]]
+        bg = self._background()
         gl.glClearColor(*bg, 1.0)
         gl.glClear(gl.COLOR_BUFFER_BIT)
 
@@ -614,7 +666,16 @@ class Renderer:
         # frame at progress 1.0 -- that final frame is what completes a wipe or
         # a push.  Only once there is no outgoing slide left does the plain
         # fade program take over as the cheapest way to draw one picture.
-        prog = self._program(self._active_transition if self.previous is not None else "fade")
+        if self.previous is None and gl.is_es2():
+            # Between transitions (Ken Burns, video, a caption fading) there is
+            # one picture, and the fade shader would sample it twice.
+            if self._still_prog is None:
+                self._still_prog = Program(transitions.VERTEX_SHADER_UNIT_QUAD,
+                                           es2.STILL_FRAG, "still")
+            prog = self._still_prog
+        else:
+            prog = self._program(
+                self._active_transition if self.previous is not None else "fade")
         prog.use()
 
         cur = self.current
@@ -642,11 +703,11 @@ class Renderer:
         prog.set1f("u_brightness", self.brightness)
         prog.set1f("u_time", now)
         prog.set2f("u_resolution", self.width, self.height)
-        bg = [_srgb_to_linear(c) for c in self.background[:3]]
+        bg = self._background()
         prog.set4f("u_background", bg[0], bg[1], bg[2], 1.0)
 
         gl.glDisable(gl.BLEND)
-        gl.glBindVertexArray(self._quad)
+        self._bind_quad()
         gl.glDrawArrays(gl.TRIANGLE_STRIP, 0, 4)
 
         if p >= 1.0:
@@ -667,7 +728,7 @@ class Renderer:
         gl.glBlendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ONE, gl.ONE_MINUS_SRC_ALPHA)
         prog = self._overlay_prog
         prog.use()
-        gl.glBindVertexArray(self._quad)
+        self._bind_quad()
         W, H = self.width, self.height
         for ov in sorted(visible, key=lambda o: o.z):
             ov.texture.bind(0)
@@ -700,11 +761,15 @@ class Renderer:
         self._programs.clear()
         self._failed_programs.clear()
         self._overlay_prog.close()
+        if self._still_prog is not None:
+            self._still_prog.close()
+            self._still_prog = None
         if self._turn_prog is not None:
             self._turn_prog.close()
             self._turn_prog = None
         self._free_canvas()
         self._free_inset()
         self._blank.close()
-        gl.delete(gl.glDeleteVertexArrays, self._quad)
+        if self._quad:
+            gl.delete(gl.glDeleteVertexArrays, self._quad)
         gl.delete(gl.glDeleteBuffers, self._vbo)

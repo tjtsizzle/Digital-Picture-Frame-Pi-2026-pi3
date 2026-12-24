@@ -97,6 +97,26 @@ def pi_model() -> str:
     return _PI_MODEL
 
 
+def is_videocore4(model: str | None = None) -> bool:
+    """A Pi 2, 3 or Zero 2 W: H.264 in hardware up to 1080p30, nothing else."""
+    model = pi_model() if model is None else model
+    return any(name in model for name in
+               ("Raspberry Pi 2", "Raspberry Pi 3", "Raspberry Pi Zero 2"))
+
+
+def needs_conversion_on_pi3(codec: str, width: int, height: int, fps: float = 30.0,
+                            pix_fmt: str = "yuv420p") -> bool:
+    codec = codec.lower()
+    if not ("h264" in codec or "avc" in codec):
+        return True
+    if max(width, height) > 1920 or min(width, height) > 1088:
+        return True
+    # 1080p30 is 62 megapixels a second, and 720p60 is 55: both fit.
+    if width * height * fps > 1920 * 1088 * 31:
+        return True
+    return pix_fmt not in ("yuv420p", "yuvj420p")
+
+
 def _hw_decode_note(width: int, height: int, codec: str = "",
                     model: str | None = None) -> str | None:
     """Why this clip will stutter on this board, or None if it will not.
@@ -111,6 +131,12 @@ def _hw_decode_note(width: int, height: int, codec: str = "",
     a CPU fast enough to do it in software, and three times the bandwidth.
     """
     model = pi_model() if model is None else model
+    if is_videocore4(model):
+        if needs_conversion_on_pi3(codec, width, height):
+            return (f"{width}x{height} {codec.split(',')[0] or 'video'}: the Pi 3 decodes "
+                    "H.264 up to 1080p30 only, so a converted copy is made in the "
+                    "background and played from then on.")
+        return None
     if "Raspberry Pi 4" not in model and "Raspberry Pi 400" not in model:
         return None
     if width <= 1920 and height <= 1080:
@@ -265,6 +291,38 @@ class VideoFrame:
     width: int
     height: int
     pts: float
+    #: For planar I420 (the ES 2 path): (offset, stride, rows) of Y, U and V.
+    #: None means ``data`` is tightly packed RGBA.
+    planes: tuple[tuple[int, int, int], ...] | None = None
+    bt709: bool = True
+    full_range: bool = False
+
+
+def i420_layout(width: int, height: int) -> tuple[tuple[int, int, int], ...]:
+    """GStreamer's default I420 memory layout: (offset, stride, rows) x 3."""
+    y_stride = (width + 3) & ~3
+    y_rows = (height + 1) & ~1
+    c_stride = (((width + 1) // 2) + 3) & ~3
+    c_rows = y_rows // 2
+    u = y_stride * y_rows
+    v = u + c_stride * c_rows
+    return ((0, y_stride, height), (u, c_stride, (height + 1) // 2),
+            (v, c_stride, (height + 1) // 2))
+
+
+def colour_of(colorimetry: str, height: int) -> tuple[bool, bool]:
+    """(bt709, full range) from a caps ``colorimetry`` string."""
+    text = (colorimetry or "").lower()
+    parts = text.split(":")
+    if len(parts) == 4:                      # range:matrix:transfer:primaries
+        matrix = parts[1]
+        bt709 = matrix == "3" if matrix in ("3", "4") else height >= 720
+        return bt709, parts[0] == "1"
+    if "601" in text:
+        return False, False
+    if "709" in text:
+        return True, False
+    return height >= 720, False
 
 
 class VideoPlayer:
@@ -299,6 +357,7 @@ class VideoPlayer:
         self._started = 0.0
         self._paused = False
         self._paused_at = 0.0
+        self._planar = False
         #: Whether the decoder has already been handed back (see _finish).  The
         #: pipeline object is kept afterwards so that ``playing``, ``elapsed``
         #: and the rest still answer for the video that has just ended.
@@ -315,9 +374,18 @@ class VideoPlayer:
         # its own sound (issues #9 and #11; the change is yid21's). videoscale
         # stays only to square non-square pixels, and the turn for a clip
         # filmed upright still happens before it (see _ORIENT).
+        from ..gfx import gl
+
+        self._planar = gl.is_es2()
+        # On ES 2 the GPU converts YUV itself (Renderer.paint_video_yuv), and
+        # I420 is what the Pi 3's decoder produces, so videoconvert has nothing
+        # left to do and steps aside.
+        pixels = ("video/x-raw,format=I420,width=[1,2048],height=[1,2048],"
+                  "pixel-aspect-ratio=1/1" if self._planar else
+                  "video/x-raw,format=RGBA,pixel-aspect-ratio=1/1")
         sink_desc = (
             f"videoconvert ! {_ORIENT} ! videoscale "
-            f"! video/x-raw,format=RGBA,pixel-aspect-ratio=1/1 "
+            f"! {pixels} "
             f"! appsink name=sink max-buffers=2 drop=true sync=true"
         )
         try:
@@ -469,6 +537,16 @@ class VideoPlayer:
             struct = sample.get_caps().get_structure(0)
             w, h = struct.get_value("width"), struct.get_value("height")
             self.frame_size = (w, h)
+            extra: dict[str, Any] = {}
+            if self._planar:
+                planes = i420_layout(w, h)
+                last = planes[2]
+                if len(info.data) < last[0] + last[1] * last[2]:
+                    _log.warning("unexpected I420 frame: %d bytes for %dx%d",
+                                 len(info.data), w, h)
+                    return None
+                bt709, full = colour_of(struct.get_string("colorimetry") or "", h)
+                extra = {"planes": planes, "bt709": bt709, "full_range": full}
             # The copy stays.  info.data is only valid until the unmap in the
             # finally below, and the caller uploads the frame after poll() has
             # returned, so handing out the mapped memory would be a read of
@@ -480,6 +558,7 @@ class VideoPlayer:
                 width=w,
                 height=h,
                 pts=buf.pts / Gst.SECOND if buf.pts != Gst.CLOCK_TIME_NONE else 0.0,
+                **extra,
             )
         finally:
             buf.unmap(info)

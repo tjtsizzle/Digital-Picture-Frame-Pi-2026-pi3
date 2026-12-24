@@ -212,7 +212,8 @@ class InotifyWatcher:
             if base is None:
                 continue
             full = os.path.join(base, name) if name else base
-            if mask & IN_ISDIR and mask & (IN_CREATE | IN_MOVED_TO):
+            if (mask & IN_ISDIR and mask & (IN_CREATE | IN_MOVED_TO)
+                    and not name.startswith(".")):
                 try:
                     self._add_tree(full)      # pick up newly created subtrees
                 except OSError as exc:

@@ -332,13 +332,7 @@ def check_hardware() -> bool:
     if model:
         lowered = model.lower()
         if any(x in lowered for x in ("raspberry pi 2", "raspberry pi 3", "zero")):
-            say(f"{YELLOW}   ! picframe3 does not run on this model.{RESET}")
-            note("It renders with OpenGL ES 3, which the Raspberry Pi 4, 400 and 5 "
-                 "provide through Mesa's v3d driver. This board has VideoCore IV, "
-                 "which stops at ES 2.0. Setup will finish and your settings will "
-                 "be saved, but the frame will not start until it is on a Pi 4 "
-                 "or newer.")
-            ok = False
+            say(f"   {GREEN}✓{RESET} using the Pi 3 graphics path (OpenGL ES 2, up to 1080p)")
 
     from .gfx import drm
 

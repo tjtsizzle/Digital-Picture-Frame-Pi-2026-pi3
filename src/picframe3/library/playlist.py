@@ -721,10 +721,9 @@ class Playlist:
     def _partner_index(self, index: int) -> int | None:
         """Where in the list the picture at ``index`` finds its pair partner.
 
-        Without ``pairs_same_folder`` only the very next picture can be the
-        partner, as before.  With it, the rest of the round is searched for
-        the first upright picture from the same folder, and a picture whose
-        folder has none left is shown alone.  Nothing is changed here, so
+        The rest of the round is searched for the first upright picture --
+        with ``pairs_same_folder``, the first from the same folder.  Only when
+        there is none left is the picture shown alone.  Nothing is changed here, so
         ``peek()`` can ask the same question as ``next()``.
         """
         if not self.portrait_pairs or index + 1 >= len(self._ids):
@@ -732,10 +731,9 @@ class Playlist:
         folder = self._pair_folder(self._ids[index])
         if folder is None:
             return None
-        if not self.pairs_same_folder:
-            return index + 1 if self._pair_folder(self._ids[index + 1]) is not None else None
         for i in range(index + 1, len(self._ids)):
-            if self._pair_folder(self._ids[i]) == folder:
+            found = self._pair_folder(self._ids[i])
+            if found is not None and (found == folder or not self.pairs_same_folder):
                 return i
         return None
 
@@ -889,6 +887,28 @@ class Playlist:
             raise ValueError(f"unknown order {order!r}; one of {', '.join(ORDER_MODES)}")
         self.order = order
         self.refresh()
+
+    def reshuffle(self) -> int:
+        """Start over now, in a new order, with every selected picture owed a turn.
+
+        What :meth:`_end_of_round` does once everything has been shown, without
+        waiting for that.  With an order that is not a shuffle there is nothing
+        to mix, and it goes back to the first picture.
+        """
+        self._passes = 0
+        self._round += 1
+        if self.persist:
+            self.library.set_state("playlist_round", self._round)
+        self.refresh()
+        self._pos = -1
+        if (self.order in ("shuffle", "random") and len(self._ids) > 2
+                and self._ids[0] in self.current_ids):
+            # The picture on the wall came out first again, which would look
+            # like the button had done nothing.
+            self._ids.append(self._ids.pop(0))
+        _log.info("playlist: reshuffled, starting round %d with %d pictures",
+                  self._round, len(self._ids))
+        return len(self._ids)
 
     def set_scope(self, only_under: str = "", leave_out: tuple[str, ...] = ()) -> bool:
         """Limit the slideshow to part of the index; True when that changed it.

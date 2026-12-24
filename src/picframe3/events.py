@@ -23,6 +23,7 @@ _log = logging.getLogger(__name__)
 class Action(StrEnum):
     NEXT = "next"
     PREVIOUS = "previous"
+    RESHUFFLE = "reshuffle"       # start a new round now, in a new order
     PAUSE = "pause"
     RESUME = "resume"
     TOGGLE_PAUSE = "toggle_pause"

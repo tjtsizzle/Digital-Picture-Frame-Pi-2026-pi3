@@ -515,8 +515,7 @@ def cmd_doctor(args) -> int:
             major, minor = gl.REQUIRED_ES_VERSION
             ok &= check(
                 "OpenGL ES", False, f"{version} on {renderer}",
-                f"picframe3 needs OpenGL ES {major}.{minor}. The Raspberry Pi 4, "
-                f"400 and 5 provide it; the Pi 2, 3 and Zero 2 W do not.",
+                f"picframe3 needs OpenGL ES {major}.{minor} or newer.",
             )
         backend.close()
     except Exception as exc:
@@ -551,6 +550,12 @@ def cmd_doctor(args) -> int:
     if video.available():
         check("video playback", True, "GStreamer")
         model = video.pi_model()
+        if video.is_videocore4(model):
+            from .media import convert
+
+            check("video conversion", convert.ffmpeg_available(),
+                  "ffmpeg" if convert.ffmpeg_available() else "not installed",
+                  "sudo apt install ffmpeg   (iPhone and 4K clips need converting here)")
         if "Raspberry Pi 4" in model or "Raspberry Pi 400" in model:
             print("     → this board plays video up to 1080p; 4K stutters "
                   "(no 4K H.264 decoder, and not enough memory bandwidth for "
@@ -1115,6 +1120,74 @@ def cmd_demo(args) -> int:
     return 0
 
 
+def cmd_tv(args) -> int:
+    """Switch the television by hand, to find out whether it listens."""
+    setup_logging(args.log_level or "WARNING", "", False)
+    import time
+
+    from .control import tv
+
+    if not tv.available():
+        print("cec-ctl is not installed:  sudo apt install v4l-utils")
+        return 1
+    television = tv.Television(Config.load(args.config).power.tv_cec_device)
+    television.register()
+    if args.action == "off":
+        television.standby()
+    elif args.action == "on":
+        television.wake()
+        time.sleep(8)
+        television.select_us()
+    print(f"television: {television.power() or 'no answer'}")
+    print(f"our HDMI address: {television.address() or 'unknown'}")
+    return 0
+
+
+def cmd_borders(args) -> int:
+    """List the border styles, or copy one to start a style of one's own."""
+    import os
+    import re
+    import shutil
+    from pathlib import Path
+
+    from .media import border
+
+    config = Config.load(args.config)
+    own = config.viewer.border_folder.strip() or os.path.join(
+        (config.library.picture_folders or ["~/Pictures"])[0], ".borders")
+    own = os.path.expanduser(own)
+    styles = border.available(own)
+    if not args.copy:
+        for name, (label, folder) in styles.items():
+            print(f"{name:<20}{label:<28}{folder}")
+        print(f"\nYour own styles go in: {own}")
+        return 0
+    source, name = args.copy
+    if source not in styles:
+        print(f"there is no style {source!r}; try: {', '.join(styles)}")
+        return 1
+    if not re.fullmatch(r"[\w][\w .-]*", name):
+        print("use letters, digits, spaces, dots and dashes in the name")
+        return 1
+    target = Path(own) / name
+    if target.exists():
+        print(f"{target} is already there")
+        return 1
+    target.mkdir(parents=True)
+    for piece in border._pieces_in(styles[source][1]).values():
+        shutil.copyfile(piece, target / piece.name.lower())
+    print(f"copied to {target}")
+    return 0
+
+
+def cmd_bench(args) -> int:
+    """Time every transition on the real screen and print frames per second."""
+    setup_logging(args.log_level or "WARNING", "", False)
+    from .bench import run
+
+    return run(args.config, seconds=args.seconds, headless=args.headless)
+
+
 def cmd_setup(args) -> int:
     setup_logging(args.log_level or "WARNING", "", False)
     from .wizard import run as run_wizard
@@ -1365,6 +1438,19 @@ def build_parser() -> argparse.ArgumentParser:
     demo.add_argument("--height", type=int, default=540)
     demo.add_argument("--transition", default="fade")
     demo.set_defaults(func=cmd_demo)
+
+    bor = sub.add_parser("borders", help="list border styles, or copy one to make your own")
+    bor.add_argument("--copy", nargs=2, metavar=("STYLE", "NEW_NAME"))
+    bor.set_defaults(func=cmd_borders)
+
+    tvp = sub.add_parser("tv", help="switch the television over HDMI (CEC): on, off, status")
+    tvp.add_argument("action", nargs="?", default="status", choices=["status", "on", "off"])
+    tvp.set_defaults(func=cmd_tv)
+
+    bench = sub.add_parser("bench", help="measure how smoothly this board draws")
+    bench.add_argument("--seconds", type=float, default=3.0)
+    bench.add_argument("--headless", action="store_true", help="offscreen, for testing")
+    bench.set_defaults(func=cmd_bench)
 
     wiz = sub.add_parser("setup", help="interactive setup; run again to change one part")
     wiz.add_argument("sections", nargs="*", metavar="PART",

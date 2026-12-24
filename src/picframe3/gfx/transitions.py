@@ -307,6 +307,12 @@ def fragment_source(name: str) -> str:
         raise KeyError(
             f"unknown transition {name!r}; available: {', '.join(sorted(TRANSITIONS))}"
         ) from None
+    from . import gl
+
+    if gl.is_es2():
+        from . import es2
+
+        return es2.FRAGMENT_TEMPLATE.replace("%%BODY%%", es2.BODIES.get(name, body))
     return FRAGMENT_TEMPLATE.replace("%%BODY%%", body)
 
 

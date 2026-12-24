@@ -197,6 +197,9 @@ class ConfigApplier:
 
     def _on_power(self, key: str) -> None:
         frame = self.frame
+        if key.startswith("power.tv_cec"):
+            frame.setup_tv()
+            return
         frame.power = PowerSchedule(frame.config.power.schedule,
                                     frame.config.power.dim_schedule)
         # A schedule that has just been given an "off" window should take

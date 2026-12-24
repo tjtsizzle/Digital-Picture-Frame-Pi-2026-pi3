@@ -1,3 +1,5 @@
+> **This is the Raspberry Pi 3 version.** Install it with `curl -fsSL https://raw.githubusercontent.com/tjtsizzle/Digital-Picture-Frame-Pi-2026-pi3/pi3/packaging/install.sh | bash`, or as [PI3.md](../PI3.md) says. The commands below that download from the original repository would install the original, which does not start on a Pi 3.
+
 # Installing picframe3 on a Raspberry Pi
 
 **Four steps, about twenty minutes, most of it downloads.**

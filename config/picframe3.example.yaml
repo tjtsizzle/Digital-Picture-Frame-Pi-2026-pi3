@@ -133,6 +133,15 @@ viewer:
   # (advanced)
   blur_zoom: 1.06
   blur_dim: 0.55          # 0 = black edges, 1 = the blurred copy at full strength.
+  blur_border: 0          # Solid border around the picture, in pixels at 1080p.
+  blur_border_color: null # Red, green, blue, 0–255. Empty is black.
+  blur_margin: 50         # Background left visible outside the border.
+  blur_image: ''          # Your own background picture; empty = a blurred copy.
+  border_style: ''        # Artwork around each picture: christmas, or one of your own.
+  border_size: 1.0
+  border_topper: true     # The piece in the middle of the top edge, such as a bow.
+  border_shadow: true
+  border_folder: ''       # Your own styles; empty = .borders in the first picture folder.
   upscale_limit: 2.5      # Beyond this the frame blur-fills rather than enlarging a small picture.
   # The largest picture the frame will open. A photograph from a camera or a
   # phone is scaled down while it is decoded and never reaches this; a huge
@@ -500,6 +509,8 @@ power:
   # work in place of all.
   schedule: {}
   dim_schedule: {}        # {"19:00-22:30": 0.45} — brightness, not on/off.
+  tv_cec: false           # Also switch the television itself off and on over HDMI (CEC).
+  tv_cec_device: /dev/cec0
   enabled: true           # Named enabled, not on: YAML reads a bare on: key as a boolean.
 
 # A motion or presence sensor on the GPIO header: the screen comes on when

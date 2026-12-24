@@ -16,9 +16,10 @@ from __future__ import annotations
 import os
 import sys
 
-#: picframe3 is not on PyPI, so `pip install picframe3` cannot work.  The
-#: repository is what the installer uses and what these hints have to name.
-SOURCE_URL = "git+https://github.com/sapnho/Digital-Picture-Frame-Pi-2026"
+#: This is the Pi 3 version.  The original repository must not be named here:
+#: installing a missing piece from it would put the original over this port, and
+#: the original does not start on a Pi 3.  The installer adds every piece.
+REINSTALL = "curl -fsSL https://raw.githubusercontent.com/tjtsizzle/Digital-Picture-Frame-Pi-2026-pi3/pi3/packaging/install.sh | bash"
 
 
 def pip_command() -> str:
@@ -35,4 +36,4 @@ def pip_command() -> str:
 
 def install_hint(extra: str) -> str:
     """A command the owner can paste that installs `extra` where it is needed."""
-    return f'{pip_command()} install "{SOURCE_URL}#egg=picframe3[{extra}]"'
+    return REINSTALL

@@ -105,9 +105,9 @@ NOTES = {
     "slideshow.transition_time": "Seconds the change from one picture to the next takes.",
     "slideshow.transition_choices": "Which transitions `transition: random` may draw from. None ticked means the standard pool.",
     "slideshow.order": "`shuffle` gives every picture exactly one turn per round, in a fresh random order each round, and keeps the round in the index — so reboots, rescans and newly copied photographs cannot rob the pictures still waiting. `random` has no memory and may repeat. The order last picked on the web page or in Home Assistant is kept through a restart, even if it was never saved; this value is where a new frame starts, and editing it by hand overrides the remembered choice.",
-    "slideshow.recent_days": "Pictures newer than this are shown first in each shuffle round.",
+    "slideshow.recent_days": "Pictures taken within this many days are shown first in each shuffle round. 0 mixes them in with the rest.",
     "slideshow.reshuffle_after": "Complete passes over the library before the order is shuffled again.",
-    "slideshow.portrait_pairs": "Two upright photographs side by side on a landscape screen, each with its own caption.",
+    "slideshow.portrait_pairs": "Two upright photographs side by side on a landscape screen, each with its own caption. The frame looks ahead for the next upright one to go with it.",
     "slideshow.portrait_pairs_same_folder": "With portrait pairs on, an upright photograph is paired only with another one from its own folder, taken from further along the round if need be. When its folder has none left, it is shown on its own. Useful when the folders hold one trip or one year each.",
     "slideshow.shuffle": "Kept only so a migrated picframe configuration still loads. It is ignored: `order` alone decides.",
     "slideshow.paused": "Whether the frame starts paused.",
@@ -123,6 +123,15 @@ NOTES = {
     "viewer.blur_amount": "Radius of the blurred backdrop behind a letterboxed picture.",
     "viewer.blur_zoom": "How far the blurred backdrop is enlarged, so its edges are off screen.",
     "viewer.blur_dim": "0 = black edges, 1 = the blurred copy at full strength.",
+    "viewer.blur_border": "With pictures on a background: a solid border around each picture, in pixels at 1080p. 0 is no border.",
+    "viewer.blur_border_color": "Red, green, blue, 0–255. Empty is black.",
+    "viewer.blur_margin": "How much background shows outside the border on the tightest side, in pixels at 1080p. Only used with a border.",
+    "viewer.border_style": "Artwork around every picture and video, when they are shown on a background. Your own styles appear here too: put a folder with corner.png, edge.png and topper.png into .borders in your pictures folder.",
+    "viewer.border_size": "1 is the size the artwork was drawn at; 0.5 is half.",
+    "viewer.border_topper": "The single piece in the middle of the top edge, such as a bow.",
+    "viewer.border_shadow": "A soft shadow under the artwork.",
+    "viewer.border_folder": "Where your own border styles are. Empty is .borders in your first picture folder.",
+    "viewer.blur_image": "The picture behind your photographs. Add more by copying them into the `.background` folder on the Pictures share, then press Refresh.",
     "viewer.upscale_limit": "Beyond this the frame blur-fills rather than enlarging a small picture.",
     "viewer.shrink_oversized": "What happens to a picture past that size. On, the frame opens it once in a separate process and keeps a screen-sized copy in its cache, so the photograph is shown from then on; the original is never moved, changed or deleted. Off leaves such a picture out of the slideshow.",
     "viewer.max_decode_megapixels": "The largest picture the frame will open. A photograph from a camera or a phone is scaled down while it is decoded and never reaches this; a huge PNG or TIFF scan cannot be, and would take the frame down with it, so past this size it is skipped and the log says so. 0 turns the limit off.",
@@ -239,6 +248,8 @@ NOTES = {
                     "`pause` toggles: one press pauses, the next carries on.",
     "power.enabled": "Named `enabled`, not `on`: YAML reads a bare `on:` key as a boolean.",
     "power.schedule": "`{\"all\": [\"22:30-07:00\"]}` — ranges may cross midnight, and weekday names work in place of `all`.",
+    "power.tv_cec": "Whenever the screen goes off or on, also tell the television to switch off or on, over the HDMI cable (CEC). CEC has to be switched on in the television's own settings too.",
+    "power.tv_cec_device": "The CEC device of the HDMI socket the television is on.",
     "power.dim_schedule": "`{\"19:00-22:30\": 0.45}` — brightness, not on/off.",
     "motion.enabled": "Read the sensor and let it switch the screen. Takes effect at once, and the Motion card on this page shows what the sensor sees, so you can wave at it and watch.",
     "motion.pin": "BCM number of the pin the sensor\u2019s OUT is wired to. GPIO 4 is header pin 7; power the sensor from pin 2 (5 V) and ground on pin 6. Not a pin that is already a button.",
@@ -287,6 +298,8 @@ LABELS = {
     "power.enabled": "Use a sleep schedule",
     "power.schedule": "Screen off",
     "power.dim_schedule": "Dimming",
+    "power.tv_cec": "Switch the TV itself off and on (CEC)",
+    "power.tv_cec_device": "CEC device",
     "input.gpio_buttons": "Push buttons",
     "input.keymap": "Keyboard keys",
     "fps_limit": "Frame rate limit",
@@ -313,6 +326,15 @@ LABELS = {
     "fit_close": "What “auto” does with a nearly matching picture",
     "mat_style": "Mat styles",
     "mat_light": "Light on the mat",
+    "blur_border": "Solid border around the picture (px)",
+    "blur_border_color": "Border colour",
+    "blur_margin": "Background showing around the border (px)",
+    "blur_image": "Background picture",
+    "border_style": "Border decoration",
+    "border_size": "Decoration size",
+    "border_topper": "Decoration at the top centre",
+    "border_shadow": "Shadow under the decoration",
+    "border_folder": "Folder with your own borders",
     "show_text": "Caption elements",
     "text_separator": "Between caption elements",
     "clock_offset_pct": "Clock offset from the corner (%)",
@@ -574,7 +596,7 @@ LIMITS: dict[str, tuple[float | None, float | None]] = {
     "slideshow.interval": (1.0, 86400.0),
     "slideshow.transition_time": (0.0, 30.0),
     "slideshow.kenburns_zoom": (1.0, 3.0),
-    "slideshow.recent_days": (1, None),
+    "slideshow.recent_days": (0, None),
     "slideshow.reshuffle_after": (1, None),
     "slideshow.video_max_seconds": (0.0, None),
     "display.fps_limit": (1.0, 240.0),
@@ -590,6 +612,9 @@ LIMITS: dict[str, tuple[float | None, float | None]] = {
     "viewer.blur_amount": (0.0, None),
     "viewer.blur_zoom": (1.0, 3.0),
     "viewer.blur_dim": (0.0, 1.0),
+    "viewer.blur_border": (0, 300),
+    "viewer.blur_margin": (0, 400),
+    "viewer.border_size": (0.2, 3.0),
     "viewer.upscale_limit": (1.0, 10.0),
     "viewer.max_decode_megapixels": (0.0, 1000.0),
     "library.rescan_interval": (0.0, None),
@@ -652,6 +677,8 @@ DYNAMIC: dict[str, str] = {
     "mail.security": "mail-security",
     "mail.after_fetch": "mail-after",
     "viewer.locale": "locales",
+    "viewer.border_style": "borders",
+    "viewer.blur_image": "backgrounds",
 }
 
 #: Fields nobody should meet before the ones that matter.
@@ -660,6 +687,7 @@ ADVANCED = {
     "slideshow.shuffle", "slideshow.paused",
     "viewer.text_margin_x", "viewer.text_margin_y", "viewer.text_opacity",
     "viewer.overlay_image", "viewer.clock_extra_file", "viewer.blur_zoom",
+    "viewer.border_folder",
     "viewer.max_decode_megapixels", "viewer.shrink_oversized",
     "library.database", "library.deleted_folder", "library.follow_links",
     "sync.folder_id", "sync.folder_label", "sync.gui_port",
@@ -726,6 +754,7 @@ def _options() -> dict[str, list[dict[str, str]]]:
     from .gfx import transitions
     from .gfx.overlays import CAPTION_FIELDS
     from .library.playlist import ORDER_MODES
+    from .media import border
     from .media.geocode import DETAIL_LABELS, NOMINATIM_KEYS
     from .media.mat import LIGHT_LABELS, LIGHTS, STYLE_LABELS, STYLES
     from .media.prepare import AUTO_FITS
@@ -784,6 +813,9 @@ def _options() -> dict[str, list[dict[str, str]]]:
         "address-keys": [{"name": key, "label": f"{key} — {group.lower()}"}
                          for group, keys in NOMINATIM_KEYS for key in keys],
         "folders": [],
+        # The presets; the web server adds the owner's own.
+        "borders": border.options(),
+        "backgrounds": [],
         # Filled in by the web server, which asks the system what is built;
         # empty here so a schema built without it still draws a menu.
         "locales": [],
@@ -852,7 +884,7 @@ ORDER_SHORT = {
 FIT_SHORT = {
     "auto": "Automatic",
     "mat": "Always in a mat",
-    "blur": "Always on a blurred copy",
+    "blur": "Always on a background",
     "contain": "Always whole, on the background",
     "cover": "Always cropped to fill",
 }
@@ -1092,7 +1124,10 @@ JOBS = [
                 "slideshow.transition_time", "slideshow.order"]},
     {"name": "framing", "kicker": "Framing", "title": "How a picture sits on screen",
      "section": "viewer", "state": _state_framing,
-     "fields": ["viewer.fit", "viewer.fit_choices", "viewer.fit_close", "viewer.mat_style",
+     "fields": ["viewer.fit", "viewer.fit_choices", "viewer.fit_close",
+                "viewer.blur_border", "viewer.blur_border_color", "viewer.blur_margin",
+                "viewer.blur_image", "viewer.border_style", "viewer.border_size",
+                "viewer.border_topper", "viewer.border_shadow", "viewer.mat_style",
                 "viewer.mat_outer_border", "viewer.mat_outer_color",
                 "viewer.mat_texture", "viewer.mat_light", "viewer.mat_videos",
                 "slideshow.kenburns", "slideshow.kenburns_style"]},
@@ -1127,7 +1162,8 @@ JOBS = [
                 "slideshow.video_mute"]},
     {"name": "sleep", "kicker": "Sleep", "title": "When the screen turns off",
      "section": "power", "state": _state_sleep,
-     "fields": ["power.enabled", "power.schedule", "power.dim_schedule"]},
+     "fields": ["power.enabled", "power.schedule", "power.dim_schedule",
+                "power.tv_cec", "power.tv_cec_device"]},
     {"name": "motion", "kicker": "Motion", "title": "On when somebody is in the room",
      "section": "motion", "state": _state_motion,
      "fields": ["motion.enabled", "motion.pin", "motion.idle_minutes",
@@ -1202,7 +1238,7 @@ def schema(config, extra_options: dict[str, Any] | None = None) -> dict[str, Any
                 kind = "select"
             widget = DYNAMIC.get(dotted)
             if widget in ("transition", "separator", "geo-detail", "rotate",
-                          "sync-directions", "mail-security", "mail-after", "locales"):
+                          "sync-directions", "mail-security", "mail-after", "locales", "borders"):
                 kind = "select"
             elif widget in ("transitions", "fits", "caption-fields"):
                 kind = "pick"
@@ -1212,6 +1248,8 @@ def schema(config, extra_options: dict[str, Any] | None = None) -> dict[str, Any
                 kind = "select"
             elif widget == "address-keys":
                 kind = "tiers"
+            elif widget == "backgrounds":
+                kind = "images"
             elif widget == "folders":
                 kind = "datalist"
             if dotted in SECRETS:

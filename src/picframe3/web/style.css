@@ -1193,3 +1193,20 @@ main:has(#view-settings.is-active) { max-width: none; padding-left: 0; padding-r
 
 /* A long hostname gives way before the tabs do. */
 .brand strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+
+/* The background chooser, and its picture in the preview. */
+#bgc.own { inset: 0; filter: none; background-size: cover; background-position: center; }
+#bgc.own > * { display: none; }
+.imgtiles { display: grid; gap: 10px; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr));
+            max-height: 420px; overflow: auto; padding: 3px; }
+.imgtile { display: flex; flex-direction: column; align-items: stretch; font: inherit; font-size: 12px; line-height: 1.3; text-align: left; cursor: pointer;
+           padding: 0 0 6px; color: var(--text); background: var(--panel); overflow: hidden;
+           border: 1px solid var(--line); border-radius: calc(var(--radius) * .67); }
+.imgtile img, .imgtile-none { display: block; width: 100%; aspect-ratio: 16 / 9; object-fit: cover;
+                              background: var(--stage-bg); }
+.imgtile-none { background: linear-gradient(135deg, #5b6f8a, #b58f8a 55%, #d9c9a6); filter: saturate(.7); }
+.imgtile span { display: block; padding: 6px 8px 0; overflow-wrap: anywhere; }
+.imgtile:hover { border-color: var(--accent); }
+.imgtile[aria-pressed="true"] { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent); }
+.imgpick-fit { font-size: 13px; margin: 10px 0 0; }
+.imgpick [data-image-refresh] { margin-top: 8px; }

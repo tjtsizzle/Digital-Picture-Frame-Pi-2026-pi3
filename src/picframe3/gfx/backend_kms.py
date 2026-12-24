@@ -110,25 +110,22 @@ class KmsBackend(Backend):
         egl.initialize(self._dpy)
         egl.check(egl.libegl.eglBindAPI(egl.OPENGL_ES_API), "eglBindAPI")
 
-        config = egl.choose_config_matching(
-            self._dpy,
-            [
-                egl.SURFACE_TYPE, egl.WINDOW_BIT,
-                egl.RENDERABLE_TYPE, egl.OPENGL_ES3_BIT,
-                egl.RED_SIZE, 8, egl.GREEN_SIZE, 8, egl.BLUE_SIZE, 8, egl.ALPHA_SIZE, 0,
-            ],
-            visual_id=self._format,
-        )
+        def pick_config(es_bit: int):
+            return egl.choose_config_matching(
+                self._dpy,
+                [
+                    egl.SURFACE_TYPE, egl.WINDOW_BIT,
+                    egl.RENDERABLE_TYPE, es_bit,
+                    egl.RED_SIZE, 8, egl.GREEN_SIZE, 8, egl.BLUE_SIZE, 8, egl.ALPHA_SIZE, 0,
+                ],
+                visual_id=self._format,
+            )
+
         try:
-            self._ctx = egl.create_context(self._dpy, config, 3, 0)
+            config, self._ctx = egl.create_best_context(self._dpy, pick_config)
         except egl.EGLError as exc:
-            # Falling back to a GLES 2 context would only move the failure to
-            # the first shader compile, with a far less useful message: every
-            # shader here is ES 3.00.  Say what is actually wrong.
             raise RuntimeError(
-                "this GPU does not provide OpenGL ES 3.0, which picframe3 needs. "
-                "The Raspberry Pi 4, 400 and 5 do (Mesa's v3d driver); the Pi 2, 3 "
-                "and Zero 2 W have VideoCore IV, which stops at ES 2.0."
+                "this GPU provides neither OpenGL ES 3.0 nor 2.0 to picframe3"
             ) from exc
 
         self._surf = egl.EGLSurface(

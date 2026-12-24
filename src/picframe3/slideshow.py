@@ -398,6 +398,15 @@ class SlideshowController:
             return
         frame = video.poll()
         window = getattr(prepared, "video_window", None)
+        if frame is not None and getattr(frame, "planes", None) is not None:
+            fill = getattr(video, "fit", "") == "cover"
+            if window is None:
+                renderer.current.fit = "cover" if fill else "contain"
+            if renderer.paint_video_yuv(
+                    renderer.current, frame, window,
+                    getattr(prepared, "video_decor", None)):
+                self.frame.mark_dirty()
+            frame = None
         if frame is not None and window is not None:
             if renderer.paint_video(renderer.current, frame.data,
                                     frame.width, frame.height, window):
@@ -482,12 +491,29 @@ class SlideshowController:
                 self.frame.video.mute = cfg.video_mute
                 self.frame.video.loop = cfg.video_loop
                 self.frame.video.max_seconds = self.video_window()
-            self.frame.video.play(path)
+            from .media import convert
+
+            playable = convert.playable_copy(path)
+            if playable is None:
+                # Being converted in the background (see media/convert.py).
+                # This time round its poster is a still picture.
+                self.video_started = True
+                self.stop_player_only()
+                self.next_change_at = time.monotonic() + float(cfg.interval)
+                return
+            self.frame.video.play(playable)
             self.video_started = True
         except Exception as exc:
             _log.warning("cannot play %s: %s", path, exc)
             self.video_started = True
             self.end_slide()
+
+    def stop_player_only(self) -> None:
+        """No film on this slide, but the slide itself has had its start."""
+        self._video_progress = None
+        if self.frame.video is not None:
+            self.frame.video.stop()
+            self.frame.video = None
 
     def stop_video(self) -> None:
         self._video_progress = None

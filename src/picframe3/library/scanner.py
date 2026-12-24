@@ -119,7 +119,7 @@ class Scanner:
         full scan took them out again.
         """
         name = os.path.basename(path)
-        if self.ignore_hidden and name.startswith("."):
+        if self.ignore_hidden and (name.startswith(".") or self._in_hidden_folder(path)):
             return False
         try:
             # A filename that is not valid UTF-8 reaches Python with surrogate
@@ -137,6 +137,33 @@ class Scanner:
         if not metadata.is_supported(path):
             return False
         return not (not self.include_videos and metadata.is_video(path))
+
+    def _in_hidden_folder(self, path: str) -> bool:
+        """Inside a dot-folder below one of the picture folders.
+
+        The full walk never enters one, but a live change names the file
+        directly.  Only the part below the picture folder counts: somebody may
+        well keep the whole library under a folder that starts with a dot.
+        """
+        below = [path[len(root.rstrip(os.sep)) + 1:] for root in self.roots
+                 if path.startswith(root.rstrip(os.sep) + os.sep)]
+        if not below:
+            return False
+        return all(any(part.startswith(".") for part in rest.split(os.sep)[:-1])
+                   for rest in below)
+
+    def _forget_hidden(self) -> int:
+        """Drop pictures indexed from a dot-folder before that was prevented.
+
+        Pruning only drops files that are gone, so these would stay for good.
+        """
+        if not self.ignore_hidden:
+            return 0
+        rows = self.library.connect().execute("SELECT path FROM files").fetchall()
+        stray = [r["path"] for r in rows if self._in_hidden_folder(r["path"])]
+        if stray:
+            _log.info("removing %d indexed file(s) inside hidden folders", len(stray))
+        return self.library.forget(stray) if stray else 0
 
     def _wanted_dir(self, dirpath: str, name: str) -> bool:
         if self.ignore_hidden and name.startswith("."):
@@ -261,6 +288,7 @@ class Scanner:
                     result.removed = self.library.prune_missing(
                         self.roots, max_fraction=self.prune_max_fraction,
                         absent=self.missing_roots)
+                result.removed += self._forget_hidden()
         finally:
             self._scanning = False
         result.seconds = time.monotonic() - t0

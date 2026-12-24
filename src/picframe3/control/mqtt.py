@@ -345,7 +345,7 @@ class MqttBridge:
             self._submit(Command(
                 Action.SET_CONFIG, {"key": "viewer.show_text", "value": wanted},
                 source="mqtt"))
-        elif name in ("next", "previous", "rescan", "delete", "restart",
+        elif name in ("next", "previous", "reshuffle", "rescan", "delete", "restart",
                       "shutdown", "info_show"):
             # Every one of these is an announced button.  `restart` was missing
             # here while being announced, so Home Assistant showed a Restart
@@ -1089,6 +1089,7 @@ class MqttBridge:
             # `viewer.peek_seconds`, without leaving it up for ever.
             ("info_show", "Show the caption", "mdi:message-text-outline"),
             ("previous", "Previous picture", "mdi:skip-previous"),
+            ("reshuffle", "Reshuffle", "mdi:shuffle-variant"),
             ("rescan", "Rescan library", "mdi:folder-refresh"),
             ("restart", "Restart the frame", "mdi:restart"),
             # Announced, unlike `quit`: powering the frame down from the sofa

@@ -325,6 +325,35 @@ def create_context(dpy: EGLDisplay, config: EGLConfig, gles_major: int = 3, gles
     return ctx
 
 
+def create_best_context(dpy: EGLDisplay, pick_config) -> tuple[EGLConfig, EGLContext]:
+    """An ES 3.0 context where the GPU has one, otherwise ES 2.0.
+
+    ``pick_config`` is called with the renderable-type bit and returns a
+    config; on VideoCore IV it is the config, not the context, that fails
+    first, because no config there carries the ES 3 bit.
+
+    ``PICFRAME3_FORCE_ES2=1`` takes the ES 2 path on any GPU, which is how the
+    Pi 3 rendering is checked on a machine that is not a Pi 3.
+    """
+    import os
+
+    from . import gl
+
+    if not os.environ.get("PICFRAME3_FORCE_ES2"):
+        try:
+            config = pick_config(OPENGL_ES3_BIT)
+            ctx = create_context(dpy, config, 3, 0)
+            gl.set_es2(False)
+            return config, ctx
+        except EGLError as exc:
+            libegl.eglGetError()                  # clear it for the next call
+            _log.info("no OpenGL ES 3 here (%s); using the ES 2 path", exc)
+    config = pick_config(OPENGL_ES2_BIT)
+    ctx = create_context(dpy, config, 2, 0)
+    gl.set_es2(True)
+    return config, ctx
+
+
 def make_current(dpy, draw, read, ctx) -> None:
     check(libegl.eglMakeCurrent(dpy, draw, read, ctx), "eglMakeCurrent")
 

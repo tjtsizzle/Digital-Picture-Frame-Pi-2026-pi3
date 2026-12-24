@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import logging
 import os
 import shutil
@@ -14,7 +15,9 @@ from typing import Any
 from . import __version__, screens, uischema, usb
 from . import settings as settings_module
 from .config import Config, set_time_locale
+from .control import tv as tv_module
 from .control.power import BacklightControl, PowerSchedule
+from .control.tv import TvControl
 from .events import Action, Bus, Command, State
 from .gfx import Renderer, create_backend, transitions
 from .gfx import overlays as overlay_builders
@@ -27,7 +30,7 @@ from .library.playlist import ANY_OTHER, ORDER_STATE_KEY, Filters, Playlist, sta
 from .library.removed import JOURNAL_NAME, RemovalLog, free_path
 from .library.scanner import Scanner
 from .mail import MailWatch
-from .media import PrepareOptions, SlideLoader
+from .media import PrepareOptions, SlideLoader, backgrounds
 from .media import geocode as geocode_module
 from .media.geocode import Geocoder
 from .media.mat import MatStyle
@@ -61,6 +64,14 @@ def _encode_png(pixels) -> bytes:
     Image.fromarray(pixels, "RGBA").convert("RGB").save(buf, "PNG", compress_level=3)
     return buf.getvalue()
 
+def _just_booted(limit: float = 300.0) -> bool:
+    try:
+        with open("/proc/uptime", encoding="ascii") as fh:
+            return float(fh.read().split()[0]) < limit
+    except (OSError, ValueError, IndexError):
+        return False
+
+
 class PicFrame:
     def __init__(self, config: Config):
         self.config = config
@@ -79,6 +90,8 @@ class PicFrame:
         self.geocoder: Geocoder | None = None
         self.video = None
         self.backlight = BacklightControl()
+        #: The television's own power, over HDMI; None unless power.tv_cec.
+        self.tv: TvControl | None = None
         self.power = PowerSchedule(config.power.schedule, config.power.dim_schedule)
         self.health = Health(
             interval=config.health.interval,
@@ -321,6 +334,14 @@ class PicFrame:
         else:
             mark_running(__version__)
 
+    def border_folder(self) -> str:
+        """Where the owner's own border styles are looked for."""
+        configured = self.config.viewer.border_folder.strip()
+        if configured:
+            return os.path.expanduser(configured)
+        folders = self.config.library.picture_folders
+        return os.path.join(os.path.expanduser(folders[0]), ".borders") if folders else ""
+
     def _prepare_options(self) -> PrepareOptions:
         v = self.config.viewer
         return PrepareOptions(
@@ -331,6 +352,15 @@ class PicFrame:
             blur_amount=v.blur_amount,
             blur_zoom=v.blur_zoom,
             blur_dim=v.blur_dim,
+            blur_border=v.blur_border,
+            blur_border_color=tuple((list(v.blur_border_color or []) + [0, 0, 0])[:3]),
+            blur_margin=v.blur_margin,
+            blur_image=backgrounds.resolve(v.blur_image, self.config.library.picture_folders),
+            border_style=v.border_style,
+            border_size=v.border_size,
+            border_topper=v.border_topper,
+            border_shadow=v.border_shadow,
+            border_folder=self.border_folder(),
             upscale_limit=v.upscale_limit,
             max_decode_pixels=int(max(0.0, v.max_decode_megapixels) * 1_000_000),
             shrink_oversized=v.shrink_oversized,
@@ -1007,6 +1037,10 @@ class PicFrame:
 
         if action is Action.NEXT:
             await self._advance()
+        elif action is Action.RESHUFFLE:
+            if self.playlist is not None:
+                self.playlist.reshuffle()
+                await self._advance()
         elif action is Action.PREVIOUS:
             await self._advance(backwards=True)
         elif action in (Action.PAUSE, Action.RESUME, Action.TOGGLE_PAUSE):
@@ -1704,13 +1738,15 @@ class PicFrame:
             self._display_on_since = time.monotonic()
         else:
             self._display_off_at = time.monotonic()
-        handled = self.backend.set_power(on) if self.backend else False
-        if not handled and self.backlight.available:
-            self.backlight.set(self.config.display.brightness if on else 0.0)
-            handled = True
-        if not handled and self.renderer is not None:
-            # Last resort: black out in the shader so at least the picture goes.
-            self.renderer.brightness = self.config.display.brightness if on else 0.0
+        if self.tv is None:
+            self._drive_panel(on)
+        elif on:
+            # Signal first, so there is a picture to wake up to; and once more
+            # when the set is up, because one that was off has missed it.
+            self._drive_panel(True)
+            self.tv.request(True, self._on_loop(self._redrive_panel))
+        else:
+            self.tv.request(False, self._on_loop(self._panel_off_if_still_wanted))
         if self.video is not None:
             # A film must not run on in the dark.  It would be over -- or well
             # past the part worth seeing -- by the time anyone looks again, and
@@ -1725,6 +1761,51 @@ class PicFrame:
             self._next_change_at = time.monotonic() + self.config.slideshow.interval
         self._dirty = True
         _log.info("display %s", "on" if on else "off")
+
+    def setup_tv(self) -> None:
+        """Start or stop controlling the television, as ``power.tv_cec`` says."""
+        if self.tv is not None:
+            self.tv.close()
+            self.tv = None
+        if not self.config.power.tv_cec:
+            return
+        if not tv_module.available():
+            _log.warning("power.tv_cec is on, but cec-ctl is not installed "
+                         "(sudo apt install v4l-utils)")
+            return
+        self.tv = TvControl(self.config.power.tv_cec_device)
+
+    def _on_loop(self, call):
+        """``call``, made safe to hand to another thread."""
+        try:
+            loop = asyncio.get_running_loop()
+        except RuntimeError:
+            return call
+
+        def post() -> None:
+            # The loop may be gone: the frame was stopped in the meantime.
+            with contextlib.suppress(RuntimeError):
+                loop.call_soon_threadsafe(call)
+        return post
+
+    def _redrive_panel(self) -> None:
+        if self.display_on:
+            self._drive_panel(True)
+            self.mark_dirty()
+
+    def _panel_off_if_still_wanted(self) -> None:
+        if not self.display_on:
+            self._drive_panel(False)
+
+    def _drive_panel(self, on: bool) -> None:
+        """The frame's own side of it: signal, backlight, or a black picture."""
+        handled = self.backend.set_power(on) if self.backend else False
+        if not handled and self.backlight.available:
+            self.backlight.set(self.config.display.brightness if on else 0.0)
+            handled = True
+        if not handled and self.renderer is not None:
+            # Last resort: black out in the shader so at least the picture goes.
+            self.renderer.brightness = self.config.display.brightness if on else 0.0
 
     def apply_power_schedule(self, *, force: bool = False) -> None:
         """Follow the off-schedule without overruling the person in the room.
@@ -1874,6 +1955,13 @@ class PicFrame:
     # ------------------------------------------------------------------
     async def _maintenance_loop(self) -> None:
         cfg = self.config
+        self.setup_tv()
+        if (self.tv is not None and cfg.power.enabled and cfg.power.schedule
+                and self.power.display_should_be_on() and _just_booted()):
+            # The Pi was without power when the schedule said "on".  Only
+            # after a real boot: restarting the program must not take the
+            # television away from whoever is watching something else.
+            self.tv.request(True, self._on_loop(self._redrive_panel))
         # Before the first scan, not after: a removal that only now gets its
         # fingerprint has to be in the held-out list by the time the scan
         # decides what belongs in the playlist.
@@ -2307,6 +2395,11 @@ class PicFrame:
         # Hand the screen back switched on.  Stopping the service during an
         # off-period used to leave the monitor in DPMS-off with no console
         # either, which from the sofa is indistinguishable from a dead Pi.
+        if self.tv is not None:
+            # ...but leave the television as it is: an update installed at
+            # night must not light up the room.
+            self.tv.close()
+            self.tv = None
         if not self.display_on:
             try:
                 self.set_display(True)

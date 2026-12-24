@@ -52,6 +52,11 @@ class Program:
 
     def __init__(self, vertex_src: str, fragment_src: str, label: str = "program"):
         self.label = label
+        if gl.is_es2():
+            from .es2 import to_es100
+
+            vertex_src = to_es100(vertex_src, vertex=True)
+            fragment_src = to_es100(fragment_src, vertex=False)
         # Set first so a failure anywhere below still leaves a Program whose
         # close() is harmless, and so the cleanup here can tell "no program
         # object yet" from "one that has to be deleted".
@@ -65,6 +70,9 @@ class Program:
             self.id = gl.glCreateProgram()
             gl.glAttachShader(self.id, vs)
             gl.glAttachShader(self.id, fs)
+            if gl.is_es2():
+                # ES 1.00 shaders cannot say layout(location = 0) themselves.
+                gl.glBindAttribLocation(self.id, 0, b"a_pos")
             gl.glLinkProgram(self.id)
             status = ctypes.c_int()
             gl.glGetProgramiv(self.id, gl.LINK_STATUS, ctypes.byref(status))

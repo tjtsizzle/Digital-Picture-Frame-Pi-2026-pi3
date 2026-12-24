@@ -1,4 +1,40 @@
-# picframe3
+# picframe3 for Raspberry Pi 3
+
+**A port of [picframe3](https://github.com/sapnho/Digital-Picture-Frame-Pi-2026)
+to the Raspberry Pi 3, 2 and Zero 2 W at 1080p**, with a few additions.
+
+picframe3 was written by its own authors for the Pi 4, 400 and 5. All the credit
+for the frame itself — the web interface, the library, the matting, Home
+Assistant and everything else — goes to them. This copy changes what it takes to
+run on older boards and adds some features; it is not made or supported by the
+picframe3 authors, so please don't report problems with it to them.
+
+### What this version adds
+
+- **Runs on the Pi 3** (OpenGL ES 2), up to 1080p. Still runs on a Pi 4 or 5.
+- **Video on the Pi 3:** colour conversion on the GPU, and clips the Pi 3 can't
+  decode (HEVC, 4K, 60 fps, 10-bit) are converted once in the background.
+- **Backgrounds:** a solid border around each photo, on a picture of your own,
+  picked from thumbnails of a `.background` folder.
+- **Border decorations:** Christmas built in, plus styles of your own made from
+  three PNGs (`picframe3 borders --copy christmas MyStyle`).
+- **Portrait pairs that look ahead** for the next upright photo.
+- **Reshuffle button**, TV on/off over HDMI-CEC with the sleep schedule, and
+  `picframe3 bench` to measure the transitions on your screen.
+
+Install on Raspberry Pi OS Lite (64-bit):
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/tjtsizzle/Digital-Picture-Frame-Pi-2026-pi3/pi3/packaging/install.sh | bash
+```
+
+See [PI3.md](PI3.md) for more on installing it and for what is different.
+
+---
+
+The original README follows.
+
+## picframe3
 
 A digital picture frame for **current Raspberry Pi OS**, rebuilt from the ground up.
 
@@ -188,7 +224,7 @@ the Pi and nothing to rebuild when Mesa updates.
 On **Raspberry Pi OS Lite (64-bit)**, Bookworm or Trixie:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/sapnho/Digital-Picture-Frame-Pi-2026/main/packaging/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/tjtsizzle/Digital-Picture-Frame-Pi-2026-pi3/pi3/packaging/install.sh | bash
 ```
 
 That is the whole installation. It fetches the libraries, creates a virtual
@@ -246,9 +282,8 @@ image file, which is also how the renderer is tested in CI.
 
 ## Requirements
 
-- **Raspberry Pi 4, 400 or 5.** picframe3 renders with OpenGL ES 3, which
-  Mesa's `v3d` driver provides on those boards. The Pi 2, 3 and Zero 2 W
-  have VideoCore IV and stop at ES 2.0; they are not supported.
+- **Raspberry Pi 3, 4, 400 or 5** in this version (the original needs a Pi 4 or
+  newer). On the Pi 2, 3 and Zero 2 W it draws with OpenGL ES 2, up to 1080p.
 - Raspberry Pi OS 64-bit, Bookworm or Trixie — **Lite is the recommended image**
 - Python 3.11+
 - A display on HDMI or DSI

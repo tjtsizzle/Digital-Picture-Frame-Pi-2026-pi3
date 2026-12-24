@@ -33,6 +33,7 @@ document.querySelectorAll(".tab").forEach((tab) => {
 /* ------------------------------------------------------------- controls */
 $("#prev").onclick = () => send("previous");
 $("#next").onclick = () => send("next");
+$("#reshuffle").onclick = () => send("reshuffle");
 $("#pause").onclick = () => send("toggle_pause");
 $("#power").onclick = () => send("display_toggle");
 /* Both halves of one button: reveal the caption for viewer.peek_seconds, or
@@ -313,7 +314,7 @@ api("/api/config/schema").then(drawKeys).catch(() => {});
 /* Which key does what, read from the frame's own keymap, so a changed key
    shows up here too (issue #2). Hidden when the keyboard is switched off. */
 const KEY_ACTIONS = {
-  next: "next", previous: "previous", pause: "pause / carry on",
+  next: "next", previous: "previous", reshuffle: "reshuffle", pause: "pause / carry on",
   toggle_pause: "pause / carry on", resume: "carry on",
   display_toggle: "screen on/off", info_toggle: "caption",
   clock_toggle: "clock", delete: "remove picture", quit: "quit",
@@ -1444,7 +1445,7 @@ function norm(f, v) {
     if (f.kind === "bool") return false;
     return "";
   }
-  if (["select", "pick-string", "text", "datalist", "secret"].includes(f.kind)) return String(v);
+  if (["select", "pick-string", "text", "datalist", "secret", "images"].includes(f.kind)) return String(v);
   return v;
 }
 const same = (f, a, b) => JSON.stringify(norm(f, a)) === JSON.stringify(norm(f, b));
@@ -1636,6 +1637,7 @@ function renderMain() {
 function wireIn(root) {
   root.querySelectorAll("[data-key]").forEach(wireControl);
   root.querySelectorAll("[data-pick-list]").forEach(wirePickList);
+  root.querySelectorAll("[data-image-pick]").forEach(wireImageChooser);
   root.querySelectorAll("[data-tiers]").forEach(wireTiers);
   root.querySelectorAll("[data-editor]").forEach(wireEditor);
 }
@@ -1773,12 +1775,20 @@ function preview() {
   const board = $("#board"), photo = $("#photo"), bgc = $("#bgc");
   const matted = (fit === "mat" || fit === "auto");
   bgc.hidden = fit !== "blur";
+  const own = fit === "blur" ? backgroundOf(g("viewer.blur_image")) : null;
+  bgc.classList.toggle("own", !!own);
+  bgc.style.backgroundImage = own ? `url("${backgroundThumb(own)}")` : "none";
+  const line = fit === "blur" ? Number(g("viewer.blur_border")) || 0 : 0;
+  const ink = g("viewer.blur_border_color");
+  photo.style.boxShadow = line ? `0 0 0 ${Math.max(1, line * 0.18)}px ` +
+    `rgb(${Array.isArray(ink) && ink.length === 3 ? ink.join(",") : "0,0,0"})` : "none";
   if (fit === "cover") {
     board.style.padding = "0"; board.style.background = "#000"; board.style.backgroundImage = "none";
     photo.style.position = "absolute"; photo.style.inset = "0"; photo.style.height = "auto";
     photo.style.width = "100%"; photo.style.aspectRatio = "auto";
   } else {
-    board.style.padding = (matted ? 4 + px * 0.18 : 0) + "px";
+    board.style.padding = (matted ? 4 + px * 0.18
+      : line ? (line + (Number(g("viewer.blur_margin")) || 0)) * 0.18 : 0) + "px";
     board.style.background = matted
       ? ((Array.isArray(col) && col.length === 3) ? `rgb(${col.join(",")})` : "#e3e6d8") : "#000";
     if (matted && grain) {
@@ -1818,7 +1828,8 @@ function preview() {
     mat: `The picture sits in a mat, ${px} px of board.`,
     cover: "The picture is cropped to cover the whole screen.",
     contain: "The whole picture is shown with black bars.",
-    blur: "The whole picture sits on a blurred copy of itself.",
+    blur: own ? "The whole picture sits on your background picture."
+      : "The whole picture sits on a blurred copy of itself.",
   };
   let n = notes[fit] || "";
   n += !parts.length ? " No captions." : (secs > 0 ? ` The caption stays up ${secs} s after each change.`
@@ -2247,7 +2258,7 @@ function optionList(name) {
 function fieldControl(f, opts = {}) {
   const wrap = document.createElement("div");
   wrap.className = "field";
-  const wide = ["pick", "pick-string", "json", "tiers"].includes(f.kind);
+  const wide = ["pick", "pick-string", "json", "tiers", "images"].includes(f.kind);
   const plain = f.kind === "json" && f.key in EDITORS;
   if (wide) wrap.classList.add("field-wide");
 
@@ -2302,6 +2313,9 @@ function fieldControl(f, opts = {}) {
                 `</datalist>`;
       break;
     }
+    case "images":
+      control = imageChooser(f);
+      break;
     case "tiers":
       control = tiersEditor(f);
       break;
@@ -2356,6 +2370,71 @@ function fieldControl(f, opts = {}) {
   return wrap;
 }
 
+/* ---- the background chooser ----------------------------------------------
+   A thumbnail for every picture in the .background folder. What is stored is
+   the file's name; a path from before the chooser existed still works, and is
+   shown as chosen when it points into that folder. */
+function backgroundOf(value) {
+  value = String(value || "");
+  const name = value.includes("/.background/") ? value.split("/.background/").pop() : value;
+  return optionList("backgrounds").find((o) => o.name === name) || null;
+}
+function backgroundThumb(o) {
+  return `/api/backgrounds/thumb?name=${encodeURIComponent(o.name)}&v=${o.version}`;
+}
+function imageTiles(value) {
+  const chosen = backgroundOf(value);
+  const tile = (name, label, inner, on) =>
+    `<button type="button" class="imgtile" data-image="${escapeHtml(name)}" ` +
+    `aria-pressed="${on}" title="${escapeHtml(name || label)}">${inner}` +
+    `<span>${escapeHtml(label)}</span></button>`;
+  return tile("", "Blurred copy of each photo", `<i class="imgtile-none"></i>`, !value) +
+    (value && !chosen
+      ? tile(value, `${value} (not in the folder)`, `<i class="imgtile-none"></i>`, true) : "") +
+    optionList("backgrounds").map((o) => tile(o.name, o.label,
+      `<img loading="lazy" alt="" src="${escapeHtml(backgroundThumb(o))}">`, o === chosen)).join("");
+}
+function imageChooser(f) {
+  return `<div class="imgpick" data-image-pick>` +
+    `<input type="hidden" data-key="${escapeHtml(f.key)}" data-kind="text" ` +
+    `value="${escapeHtml(f.value ?? "")}">` +
+    `<div class="imgtiles">${imageTiles(f.value)}</div>` +
+    `<p class="imgpick-fit" hidden>The background only shows while <b>Fit</b> is set to ` +
+    `<b>blur</b>. <button type="button" class="btn" data-fit-blur>Set it now</button></p>` +
+    `<button type="button" class="btn" data-image-refresh>Refresh</button></div>`;
+}
+function wireImageChooser(box) {
+  const input = box.querySelector("input"), tiles = box.querySelector(".imgtiles");
+  const hint = () => {
+    box.querySelector(".imgpick-fit").hidden =
+      !input.value || !byKey["viewer.fit"] || byKey["viewer.fit"].value === "blur";
+  };
+  const change = (el, value) => {
+    el.value = value;
+    el.dispatchEvent(new Event("change", { bubbles: true }));
+  };
+  box.addEventListener("click", async (e) => {
+    const b = e.target.closest("button");
+    if (!b) return;
+    if (b.dataset.image !== undefined) {
+      change(input, b.dataset.image);
+      tiles.querySelectorAll(".imgtile").forEach((t) =>
+        t.setAttribute("aria-pressed", String(t === b)));
+    } else if (b.hasAttribute("data-fit-blur")) {
+      const fit = document.querySelector('#page [data-key="viewer.fit"]');
+      if (fit) change(fit, "blur"); else go("framing");
+    } else if (b.hasAttribute("data-image-refresh")) {
+      const fresh = await api("/api/config/schema");
+      SCHEMA.options.backgrounds = fresh.options.backgrounds;
+      tiles.innerHTML = imageTiles(input.value);
+    }
+    setTimeout(hint, 0);
+  });
+  document.querySelectorAll('#page [data-key="viewer.fit"]').forEach((el) =>
+    el.addEventListener("change", () => setTimeout(hint, 0)));
+  hint();
+}
+
 /* ---- plain editors for the settings that are really lists ----------------
    The sleep schedule, the dimming schedule, the push buttons and the keyboard
    keys are dictionaries in the config file.  Nobody should have to read one to
@@ -2371,6 +2450,7 @@ const DAY_CHOICES = [
 const DAY_ALIASES = { daily: "all", "*": "all" };
 const ACTION_CHOICES = [
   ["next", "Next picture"], ["previous", "Previous picture"],
+  ["reshuffle", "Reshuffle"],
   ["pause", "Pause or resume"], ["display_toggle", "Screen on or off"],
   ["info_toggle", "Show or hide the caption"], ["clock_toggle", "Show or hide the clock"],
   ["delete", "Remove the picture"], ["quit", "Quit"],
