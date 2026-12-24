@@ -1,5 +1,34 @@
 # picframe3 for Raspberry Pi 3
 
+This was all done with AI. The auto AI stuff is as follows. I'm writing this out here to help anyone else because this frame is awesome. I took an old 65 Vizio tv and framed it with wood framing and attached it by buying 1in elastic online and putting it in the four corners along with a little piece of wood at the top to hold it. It looks incredible and this new software is amazing. I've been using the old one for years with this tv in my living room only for pictures. Everyone asks what it is and the brand ect. THANK YOU So much to everyone involved and sharing. I had claude revise for work on PI3. Its currently been running for a few weeks flawlessly with videos. Because my tv is only 1080p and its so big no one is right on it so i actually scaled down to 720p using handbrake on all videos and everything runs off of the SD card. Here is some software info to help anyone doing this stuff.
+
+FastStone Photo Resizer - This thing is the only thing i have found to quickly go through large large folders of images and choose which ones you want visually and push it over to a new directory quickly so i can convert them all to the same format and megapixels with other stuff.
+
+Handbrake - This is also a nice free software for the video portion. below is the settings i use to get it down to a playable but good looking format for the RPI3B.
+
+----- Converting Videos -------
+Handbrake
+start with fast 720p
+Dimensions--
+no flip
+crop none
+resolution custom
+1280x1280
+anamorphic none
+optimal size checked
+allow upscaling not cheecked
+Video--
+Encoder 264
+framerate peak 30
+encoder very fast
+quality 23
+Open Source at top  --
+Drag folder in
+Add to queue at top , drop down, select all
+Start encode
+
+--- following is info generated from AI about the changes i made to the original and to work for PI3 ----
+
 **A port of [picframe3](https://github.com/sapnho/Digital-Picture-Frame-Pi-2026)
 to the Raspberry Pi 3, 2 and Zero 2 W at 1080p**, with a few additions.
 
