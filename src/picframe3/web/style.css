@@ -601,6 +601,11 @@ input[type=range] { width: 100%; accent-color: var(--accent); margin-top: 6px; }
 .panel p { margin: 0 0 10px; }
 .panel p:last-child { margin-bottom: 0; }
 .panel .btn { margin-right: 6px; }
+.panel a.btn { display: inline-block; text-decoration: none; }
+/* White around it in both themes: the margin is part of the code. */
+.guest-qr { float: right; width: 150px; margin: 0 0 8px 18px; }
+.guest-qr svg { display: block; width: 100%; border-radius: var(--r-xs); }
+.panel:has(.guest-qr)::after { content: ""; display: block; clear: both; }
 .panel code {
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
   font-size: 11.5px; word-break: break-all; background: var(--tint);
@@ -623,6 +628,23 @@ input[type=range] { width: 100%; accent-color: var(--accent); margin-top: 6px; }
 .sync-row .muted, .sync-id .muted { font-size: 12.5px; }
 .sync-row .btn, .sync-id .btn { margin-left: auto; padding: 4px 9px; font-size: 12.5px; }
 .sync-error { color: var(--danger); font-size: 12.5px; }
+.sync-row select {
+  padding: 7px 9px; background: var(--input-bg); color: var(--text);
+  border: 1px solid var(--line); font: inherit; font-size: 13px;
+}
+.panel h2.backup-h { margin: 0 0 8px; font-size: 15px; font-weight: 600; }
+/* Offered, but something it needs is missing. The sentence that says what, and
+   the link to it, stay readable. */
+.steps { margin: 0 0 12px; padding-left: 22px; }
+.steps li { margin: 6px 0; }
+.steps li p { margin: 4px 0 0; }
+.steps code { white-space: nowrap; }
+.backup-off { opacity: .45; }
+.backup-off select, .backup-off .btn { cursor: not-allowed; }
+.backup-bar { height: 6px; margin: 0 0 12px; background: var(--tint);
+              border-radius: 3px; overflow: hidden; }
+.backup-bar span { display: block; height: 100%; background: var(--accent);
+                   transition: width .6s linear; }
 .motion-now { display: flex; align-items: center; gap: 8px; }
 .motion-now .muted { margin-left: auto; font-size: 12.5px; }
 .motion-dot {
@@ -986,11 +1008,16 @@ body:has(.sheet-backdrop[data-open]) { overflow: hidden; }
 #photo { --z: 1.12; height: 100%; aspect-ratio: 4/3; position: relative; overflow: hidden; flex: none; }
 #photo i, #bgc i { position: absolute; display: block; }
 #bgc { position: absolute; inset: -10%; filter: blur(9px); overflow: hidden; }
-#cap { position: absolute; max-width: 92%; background: rgba(0,0,0,.6); color: #fff; padding: .25em .7em;
-       white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#cap { position: absolute; max-width: 92%; color: #fff; padding: .15em .45em; border-radius: .22em;
+       white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+       text-shadow: 0 0 2px #000; }
+/* The frame's own gradient (gfx/textstyle.py: the ramp to the power 1.8), as
+   dark as the setting says; preview() sets the height and the opacity. */
+#capband { position: absolute; left: 0; right: 0; bottom: 0;
+           background: linear-gradient(transparent, rgba(0,0,0,.08) 25%, rgba(0,0,0,.29) 50%, rgba(0,0,0,.6) 75%, #000); }
 #off { position: absolute; inset: 0; background: #000; color: #8a8a8a; display: flex;
        align-items: center; justify-content: center; font-size: 13px; }
-#off[hidden], #cap[hidden], #bgc[hidden] { display: none !important; }
+#off[hidden], #cap[hidden], #capband[hidden], #bgc[hidden] { display: none !important; }
 @keyframes kb { from { transform: scale(1); } to { transform: scale(var(--z, 1.12)); } }
 .tl { display: flex; height: 12px; margin-top: 12px; border-radius: 999px; overflow: hidden;
       background: var(--rule); }

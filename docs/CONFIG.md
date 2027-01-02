@@ -83,6 +83,7 @@ How a picture is composed on screen, and what is written over it.
 | `mat_auto_inner_color` | boolean | `True` | Off makes the inner mat a darker shade of the outer instead of its own colour from the photograph. |
 | `mat_bevel_width` | integer | `5` | The chamfered cut of the opening, in pixels at 1080p, for the `*_bevel` styles. |
 | `mat_videos` | boolean | `False` | Videos go in the same mat as photographs: when a photograph of the video's shape would be matted (always with fit `mat`, or by the rules of `auto`), the video plays inside the mat's window instead of over the whole screen. Off, videos play over the whole screen as before. |
+| `mat_spread_pairs` | boolean | `False` | For two portraits side by side in a mat: the board is equally wide left of, between and right of the pictures. Off, the two stand close together in the middle. The pictures are the same size either way. |
 | `mat_light` | string | `'lamp'` | **A lamp from the top left** is a framed print under a ceiling light: the mat casts a thin, nearly black shadow along the top and left edges of the photograph, and the bottom and right edges of the opening catch a little light. **Soft light from the top left** is the same direction with a wide, soft shadow, as by a window. **Even all round** puts the same soft shadow on all four edges of the photograph, the look before 3.17.0. In all three the cut edges of a chamfered opening are dark at the top left and bright at the bottom right. The float styles sit on the board and have no shadow inside the opening either way. |
 | `font` | str | None | `None` | Path to a .ttf. Empty finds DejaVu, Noto or Liberation. Characters it has no glyph for (Chinese, Japanese, Korean, Thai, Indic…) are drawn with a Noto fallback font when fonts-noto-core and fonts-noto-cjk are installed. Han characters with no kana or Hangul beside them take the letter shapes of the frame's locale: zh_TW Traditional, zh_CN Simplified, ko_KR Korean, anything else Japanese. |
 | `show_text` | list of strings | `['title', 'caption', 'date', 'location']` | What is written over the picture, in the order it is written. |
@@ -93,7 +94,8 @@ How a picture is composed on screen, and what is written over it.
 | `text_opacity` | number | `1.0` | 0–1. *(advanced)* |
 | `text_margin_x` | integer | `64` | Gap from the side of the screen to the caption. *(advanced)* |
 | `text_margin_y` | integer | `36` | Gap above and below the caption inside its band. *(advanced)* |
-| `text_scrim` | number | `0.5` | Darkening behind the caption so it stays legible over a bright picture. 0–1. |
+| `text_background` | string | `'gradient'` | What keeps the caption legible over a bright picture. **The lower edge of the picture gets darker** is the quieter one, but it is darkest at the very edge of the screen and weaker where the words are. **A dark box behind the words** covers less of the picture and is easier to read. |
+| `text_scrim` | number | `0.5` | How dark that is, 0–1. The box behind the clock uses it too. 0 leaves out both. |
 | `text_separator` | string | `'  ·  '` | Written between the caption elements. |
 | `date_format` | string | `'%-d %B %Y'` | strftime: `%-d %B %Y` is "7 September 2026", `%d.%m.%Y` is "07.09.2026". |
 | `locale` | string | *(empty)* | Which language month and day names come out in: `de_DE.UTF-8`, `fr_FR.UTF-8`. Empty uses the system's own, which under systemd is usually English whatever the Pi is set to. A language has to be built on the Pi before it works, and only the one chosen here is built: the installer does it, or `picframe3 setup --yes` after choosing a new one here. `doctor` says whether it is. Only the dates change — the system, the installer and this page stay in English. |
@@ -102,9 +104,11 @@ How a picture is composed on screen, and what is written over it.
 | `clock_size` | integer | `120` | Type size, in pixels at 1080p. |
 | `clock_position` | string | `'TR'` | Top or bottom, left, centre or right. |
 | `clock_opacity` | number | `0.9` | 0–1. |
+| `clock_background` | string | `'none'` | A dark box behind the time, for bright pictures. It is as dark as the one behind the caption (`viewer.text_scrim`). |
 | `clock_offset_pct` | list of numbers | `[3.0, 3.0]` | How far in from the corner, as a percentage of the screen: across, then down. |
 | `clock_extra_file` | string | `'/dev/shm/picframe-clock.txt'` | If this file exists its contents are written under the time, much smaller — a weather line, a countdown, anything that writes to it. *(advanced)* |
 | `overlay_image` | string | `'/dev/shm/picframe-overlay.png'` | If this PNG exists it is drawn over the picture, under the caption. A hook for anything. *(advanced)* |
+| `pause_qr` | boolean | `False` | While the slideshow is paused, a QR code appears at the bottom right. A phone on the same network that scans it opens a page with the picture on it, to save the original file. The original carries everything the camera wrote into it, including where it was taken. The code also gives away the frame's address, and without a password under Web interface whoever scans it can open these settings too. The phone is never asked for a password here, even if there is one: the link opens only what is on the frame at that moment, and it stops working an hour later. |
 | `no_files_img` | string | *(empty)* | Shown when there is nothing to show. Empty is the picture that ships with the frame; a path is your own; `none` draws a plain screen naming the folders it looked in. |
 
 ## `library`
@@ -170,6 +174,15 @@ Pictures from this page — drop photographs or whole folders onto the Library t
 | `save_to` | string | `'Upload'` | The folder for the uploaded pictures, inside your first picture folder. A folder that is dropped on the page keeps its name as a subfolder here, up to four levels deep, and a name that is taken gets a number. Empty puts them straight into the picture folder. |
 | `max_file_mb` | integer | `500` | The largest single file the frame takes, in megabytes. A video from a phone is often a few hundred. The frame also refuses a file when the disk would be left with less than a quarter of a gigabyte. *(advanced)* |
 
+## `guest`
+
+A page for the people standing in front of the frame: they scan a code with their phone, choose a photograph, and see it on the frame. They cannot look through your pictures or change settings there, and it asks for no password. Off until you switch it on.
+
+| key | type | default | |
+|---|---|---|---|
+| `enabled` | boolean | `False` | Let guests add photographs at `http://<this frame>:9000/add`. That page never asks for a password, so anybody on your network can add pictures there and put them on the screen straight away. The pictures go into the folder chosen under Upload, with the same size limit; uploads from this page itself do not have to be on. |
+| `allow_controls` | boolean | `True` | Show Previous, Pause and Next on the page for guests, so that they can stop on their photograph. A guest’s pause ends by itself after ten minutes. |
+
 ## `geo`
 
 Turning GPS coordinates into place names for captions.
@@ -228,8 +241,10 @@ Keyboard, touchscreen, mouse and GPIO buttons.
 | key | type | default | |
 |---|---|---|---|
 | `keyboard` | boolean | `True` | A keyboard plugged into the Pi, read straight from evdev. *(takes effect on restart)* |
-| `touch` | boolean | `True` | A touchscreen: tap right half for next, left for previous. *(takes effect on restart)* |
-| `mouse` | boolean | `False` | Off by default; a stray mouse should not skip pictures. *(takes effect on restart)* |
+| `touch` | boolean | `True` | A touchscreen: swipe left for the next picture, right for the previous one. A tap shows the caption, a tap near the top pauses or resumes, and a swipe down turns the screen off. *(takes effect on restart)* |
+| `mouse` | boolean | `False` | A mouse plugged into the Pi. There is no pointer on the screen: each button does one thing, wherever the mouse is. Off by default; a stray mouse should not skip pictures. *(takes effect on restart)* |
+| `mouse_left` | string | `'next'` | What a click with the left button does, while the mouse is switched on. *(takes effect on restart)* |
+| `mouse_right` | string | `'previous'` | What a click with the right button does, while the mouse is switched on. *(takes effect on restart)* |
 | `gpio_buttons` | mapping | `{}` | BCM pin numbers, e.g. `{"next": 17, "pause": 27}`. *(takes effect on restart)* |
 | `gpio_pull_up` | boolean | `True` | Buttons wired to ground, which is the usual way. *(takes effect on restart)* *(advanced)* |
 | `wake_on_input` | boolean | `True` | Any button press turns the screen back on. *(takes effect on restart)* |

@@ -295,7 +295,33 @@ Open **`http://frame.local:9000/`** on your phone:
   button to write it to the config file
 
 At the frame, a keyboard works (→ next, ← previous, `p` pause, `i` info,
-`o` screen off, `c` clock) and a touchscreen understands swipes and taps.
+`o` screen off, `c` clock) and a touchscreen understands swipes and taps. A
+mouse works too once it is switched on under **Settings → Buttons**, where you
+also choose what the left and the right button do. There is no pointer on the
+screen, so it does not matter where the mouse is.
+
+To let family and friends take a picture home, switch on **Settings →
+Captions → QR code to save the picture while paused**. Pause the frame, scan
+the code with the phone's camera, and press and hold the picture on the page
+that opens. The phone has to be on the same network as the frame; a guest
+Wi-Fi usually is not. The code also tells people the frame's address, and
+without a password under **Web interface** they can open the settings there.
+With a password, the settings stay shut, and saving the picture still works
+without it: the link in the code opens only what is on the frame at that
+moment, and it stops working an hour after the picture has gone.
+
+To let them add pictures of their own, switch on **Settings → Guests → Let
+guests add photos** and print the card with the code from the same page. A
+guest scans it, chooses a photo, and sees it on the frame a moment later. They
+can also pause the slideshow to look at it; that pause ends by itself after ten
+minutes, and you can take the buttons away with **Guests may control the
+slideshow**. Guests cannot look through your pictures there.
+
+The page for guests, `http://frame.local:9000/add`, never asks for a password.
+Without one under **Web interface**, though, a guest who shortens the address
+gets to the settings. The code on the card holds the frame's address in
+numbers: if your router gives the frame a new one, print the card again, or
+have the router always give it the same.
 
 ---
 
@@ -567,6 +593,116 @@ folders and its pairings: it may well be keeping folders that have nothing to
 do with the frame. Your configuration, index and
 photographs are left exactly where they are; delete
 `~/.local/share/picframe3/venv` if you also want the disk space back.
+
+---
+
+## Backing up the frame
+
+SD cards do fail. Raspberry Pi OS and picframe3 are quickly installed again;
+your pictures, your settings and the tags are not. So those are what the frame
+keeps on a USB stick:
+
+1. Plug a stick into the Pi. It has to be formatted exFAT or FAT32 (most are)
+   and large enough for your pictures. What is on it already stays there.
+2. Open **Settings → Backup** on the frame's page and click **Use this stick
+   for backups**.
+
+From then on the frame backs up once a day while the stick is in, and copies
+only what is new. You can also keep the stick in a drawer and plug it in now
+and then: the backup starts by itself after a few seconds. The page says when
+the last one ran, and that something needs a look when the stick is full or
+has not been seen for five weeks.
+
+On the stick, the folder `picframe3-backup` holds the pictures as ordinary
+files, which any computer can open, and one small zip per day with the settings
+and what the frame has learned: the AI tags, the removed pictures and the play
+history. The last seven are kept. **These zips contain the frame's passwords,
+so keep the stick in a safe place.** A picture you remove on the frame stays on
+the stick. Names that FAT and exFAT do not allow (`Dinner 12:30.jpg`) are
+changed on the stick and put right by a restore. Picture folders on a network
+drive are not part of the backup.
+
+**On a new SD card**, write the card and plug the stick in *before* you run the
+installer. Setup finds the backup and asks one question instead of all the
+usual ones. It works with another user name too. Two things it cannot bring
+back: a password on the file share, which it asks for again, and the Syncthing
+pairing, because the new card has a new Syncthing id.
+
+**On a frame that is already running**, **Settings → Backup** offers the days
+on the stick. A restore replaces the settings and the tags, adds the pictures
+that are missing, deletes none, and restarts the frame. The settings it
+replaced stay beside the new ones as `config.yaml.before-restore`.
+
+The frame can use one stick at a time. To play pictures from another stick,
+take the backup stick out first.
+
+### Without a stick, through Syncthing
+
+For a frame whose USB ports are hard to reach. If Syncthing keeps your picture
+folder in step in both directions, your pictures are on your computer already.
+What is missing is one small file with the settings and tags, and the frame can
+send that as well:
+
+1. Under **Settings → Backup → Through Syncthing**, choose one of the paired
+   computers and click **Send backups to it**. The choice is greyed out until
+   Syncthing is set up on the frame and a computer is paired with it.
+2. Open Syncthing on that computer. It says that the frame wants to share the
+   folder **Picture Frame backup**. Click **Add**.
+3. Under **General**, change the **Folder Path** to a **new, empty folder**, for
+   example `~/Picture Frame Backup`. Syncthing creates it.
+4. Under **Advanced**, set the **Folder Type** to **Receive Only**, so that the
+   computer never sends anything back.
+5. Click **Save**. After a minute the new folder has a `frame-….zip` and a
+   `README.txt` in it.
+
+> **Do not choose your Pictures folder itself**, or any other folder that has
+> files in it. Syncthing would treat everything in there as part of the backup
+> and go through all of it, which can take hours. A new folder inside Pictures
+> is fine.
+>
+> Keep the new folder **out of the folder that you share with the frame**. The
+> files would travel on to the frame and to every other device that gets your
+> pictures, and **they contain the frame's passwords**.
+
+One file a day arrives there, and the last seven are kept. It goes to that one
+computer only.
+
+**If you chose the wrong folder**, the Backup page says so and shows how to put
+it right, and **Backup** in the list of settings gets a mark. The frame notices
+when the folder on the computer was full already, and when the backup files turn
+up among the shared pictures. It cannot see a full folder that is set to
+**Receive Only**. That one costs a long scan, but nothing in it is at risk.
+
+The path of an existing folder cannot be changed, so take the folder out and add
+it again:
+
+1. Open **Picture Frame backup** in Syncthing on the computer and note its
+   **Folder ID** (`picframe3-backup-…`). Click **Edit**, then **Remove**. This
+   deletes no files.
+2. Click **Add Folder**. Enter the same Folder ID and the new path, tick the
+   frame under **Sharing**, and set **Receive Only** under **Advanced**. The
+   frame's offer does not come back by itself.
+3. If the backup was among the shared pictures, delete the `frame-….zip` files
+   that are left there.
+
+Until that is done, do not click **Override Changes** in Syncthing on the frame.
+It would delete everything in the wrongly chosen folder that is not on the
+frame.
+
+If Syncthing says that everything is up to date but no files are there, check
+which path the folder has on the computer.
+
+This is weaker than a stick. Syncthing keeps both sides the same, so a picture
+deleted on the frame is deleted on the computer too. And pictures that Syncthing
+does not carry are not backed up: with **Which way photographs travel** set to
+receive only, that is everything that came by mail, from guests or from the
+page. The Backup page names what is missing.
+
+**On a new SD card**, install picframe3, pair it with the computer again, and
+share both folders with it in Syncthing there. Wait until the pictures are back
+on the frame. Then click **Settings → Backup → Restore from a file** and choose
+the newest `frame-….zip`. The page says how many of its pictures are already on
+the frame. The files in the `Settings` folder of a stick work here as well.
 
 ---
 

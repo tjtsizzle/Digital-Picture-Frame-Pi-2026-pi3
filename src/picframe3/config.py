@@ -154,6 +154,9 @@ class ViewerConfig:
     #: Videos in the same mat as photographs (issue #27).  Off, a video
     #: plays letterboxed over the whole screen, as it always has.
     mat_videos: bool = False
+    #: Portrait pairs in a mat: the same width of board left of, between and
+    #: right of the two pictures, instead of the two close together.
+    mat_spread_pairs: bool = False
     #: Where the light on the mat comes from: ``lamp`` (a thin, sharp shadow
     #: under one lamp up and to the left), ``top_left`` (the same direction,
     #: soft, as by a window) or ``even`` (the same soft shadow on every edge).
@@ -176,6 +179,11 @@ class ViewerConfig:
     text_opacity: float = 1.0
     text_margin_x: int = 64
     text_margin_y: int = 36
+    #: What makes the caption stand out from the picture: ``gradient`` (the
+    #: lower edge of the screen gets darker) or ``box`` (a dark box just
+    #: behind the words).
+    text_background: str = "gradient"
+    #: How dark either of them is, and the clock's box.
     text_scrim: float = 0.5
     #: Written between the caption elements.  " · " reads as one line of
     #: information; "\n" puts each element on its own line.
@@ -191,12 +199,20 @@ class ViewerConfig:
     clock_size: int = 120
     clock_position: str = "TR"            # TL TC TR BL BC BR
     clock_opacity: float = 0.9
+    #: ``none``, or ``box`` as behind the caption.
+    clock_background: str = "none"
     clock_offset_pct: list[float] = field(default_factory=lambda: [3.0, 3.0])
     #: If this file exists its contents are shown under the time -- the same
     #: hook picframe had at /dev/shm/clock.txt, for a weather line or similar.
     clock_extra_file: str = "/dev/shm/picframe-clock.txt"
 
     overlay_image: str = "/dev/shm/picframe-overlay.png"
+
+    #: A QR code in the corner while the slideshow is paused; a phone on the
+    #: same network that scans it gets a page to save the picture from
+    #: (picframe3.phone, issue #36).  Off, because a frame can be started
+    #: paused and would then show the code all day.
+    pause_qr: bool = False
 
     #: Shown when there is nothing to show.  Empty is the picture that ships
     #: with the frame; a path is your own; "none" draws a plain screen with the
@@ -315,6 +331,21 @@ class UploadConfig:
 
 
 @dataclass
+class GuestConfig:
+    """The page where guests add a photograph and see it on the frame.
+
+    See :mod:`picframe3.control.guest`.  Off until somebody switches it on,
+    because it is the one page that never asks for a password.  It takes
+    pictures whether or not ``upload.enabled`` is on -- that is the switch for
+    the owner's page -- and shares the folder and the size limit with it.
+    """
+
+    enabled: bool = False
+    #: Previous, Pause and Next on that page.
+    allow_controls: bool = True
+
+
+@dataclass
 class GeoConfig:
     enabled: bool = False
     contact: str = ""                     # required by the Nominatim usage policy
@@ -377,6 +408,10 @@ class InputConfig:
     keyboard: bool = True
     touch: bool = True
     mouse: bool = False
+    #: What a click does.  There is no pointer on the screen, so a button means
+    #: the same wherever the mouse happens to be.  "none" ignores the button.
+    mouse_left: str = "next"
+    mouse_right: str = "previous"
     gpio_buttons: dict = field(default_factory=dict)   # {"next": 17, "pause": 27}
     gpio_pull_up: bool = True
     wake_on_input: bool = True
@@ -547,6 +582,7 @@ class Config:
     sync: SyncConfig = field(default_factory=SyncConfig)
     mail: MailConfig = field(default_factory=MailConfig)
     upload: UploadConfig = field(default_factory=UploadConfig)
+    guest: GuestConfig = field(default_factory=GuestConfig)
     geo: GeoConfig = field(default_factory=GeoConfig)
     mqtt: MqttConfig = field(default_factory=MqttConfig)
     http: HttpConfig = field(default_factory=HttpConfig)

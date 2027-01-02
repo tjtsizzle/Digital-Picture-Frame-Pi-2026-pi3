@@ -1,7 +1,7 @@
 # picframe3 for the Raspberry Pi 3 (1080p)
 
 A port of [picframe3](https://github.com/sapnho/Digital-Picture-Frame-Pi-2026)
-3.39.0 (MIT licence, see LICENSE) to boards with OpenGL ES 2 graphics.
+3.48.1 (MIT licence, see LICENSE) to boards with OpenGL ES 2 graphics.
 Not made or supported by the picframe3 authors: please don't report problems
 with this version to them.
 

@@ -183,6 +183,10 @@ viewer:
   # auto), the video plays inside the mat's window instead of over the whole
   # screen. Off, videos play over the whole screen as before.
   mat_videos: false
+  # For two portraits side by side in a mat: the board is equally wide left
+  # of, between and right of the pictures. Off, the two stand close together
+  # in the middle. The pictures are the same size either way.
+  mat_spread_pairs: false
   # **A lamp from the top left** is a framed print under a ceiling light:
   # the mat casts a thin, nearly black shadow along the top and left edges
   # of the photograph, and the bottom and right edges of the opening catch a
@@ -216,8 +220,13 @@ viewer:
   text_opacity: 1.0       # 0–1. (advanced)
   text_margin_x: 64       # Gap from the side of the screen to the caption. (advanced)
   text_margin_y: 36       # Gap above and below the caption inside its band. (advanced)
-  # Darkening behind the caption so it stays legible over a bright picture.
-  # 0–1.
+  # What keeps the caption legible over a bright picture. **The lower edge
+  # of the picture gets darker** is the quieter one, but it is darkest at
+  # the very edge of the screen and weaker where the words are. **A dark box
+  # behind the words** covers less of the picture and is easier to read.
+  text_background: gradient
+  # How dark that is, 0–1. The box behind the clock uses it too. 0 leaves
+  # out both.
   text_scrim: 0.5
   text_separator: '  ·  ' # Written between the caption elements.
   # strftime: %-d %B %Y is "7 September 2026", %d.%m.%Y is "07.09.2026".
@@ -235,6 +244,9 @@ viewer:
   clock_size: 120         # Type size, in pixels at 1080p.
   clock_position: TR      # Top or bottom, left, centre or right.
   clock_opacity: 0.9      # 0–1.
+  # A dark box behind the time, for bright pictures. It is as dark as the
+  # one behind the caption (viewer.text_scrim).
+  clock_background: none
   # How far in from the corner, as a percentage of the screen: across, then
   # down.
   clock_offset_pct: [3.0, 3.0]
@@ -245,6 +257,15 @@ viewer:
   # If this PNG exists it is drawn over the picture, under the caption. A
   # hook for anything. (advanced)
   overlay_image: /dev/shm/picframe-overlay.png
+  # While the slideshow is paused, a QR code appears at the bottom right. A
+  # phone on the same network that scans it opens a page with the picture on
+  # it, to save the original file. The original carries everything the
+  # camera wrote into it, including where it was taken. The code also gives
+  # away the frame's address, and without a password under Web interface
+  # whoever scans it can open these settings too. The phone is never asked
+  # for a password here, even if there is one: the link opens only what is
+  # on the frame at that moment, and it stops working an hour later.
+  pause_qr: false
   # Shown when there is nothing to show. Empty is the picture that ships
   # with the frame; a path is your own; none draws a plain screen naming the
   # folders it looked in.
@@ -393,6 +414,22 @@ upload:
   # disk would be left with less than a quarter of a gigabyte. (advanced)
   max_file_mb: 500
 
+# A page for the people standing in front of the frame: they scan a code
+# with their phone, choose a photograph, and see it on the frame. They
+# cannot look through your pictures or change settings there, and it asks
+# for no password. Off until you switch it on.
+guest:
+  # Let guests add photographs at http://<this frame>:9000/add. That page
+  # never asks for a password, so anybody on your network can add pictures
+  # there and put them on the screen straight away. The pictures go into the
+  # folder chosen under Upload, with the same size limit; uploads from this
+  # page itself do not have to be on.
+  enabled: false
+  # Show Previous, Pause and Next on the page for guests, so that they can
+  # stop on their photograph. A guest’s pause ends by itself after ten
+  # minutes.
+  allow_controls: true
+
 # Turning GPS coordinates into place names for captions.
 geo:
   enabled: false          # Reverse-geocode GPS coordinates into place names.
@@ -486,8 +523,20 @@ http:
 # Keyboard, touchscreen, mouse and GPIO buttons.
 input:
   keyboard: true          # A keyboard plugged into the Pi, read straight from evdev. (restart)
-  touch: true             # A touchscreen: tap right half for next, left for previous. (restart)
-  mouse: false            # Off by default; a stray mouse should not skip pictures. (restart)
+  # A touchscreen: swipe left for the next picture, right for the previous
+  # one. A tap shows the caption, a tap near the top pauses or resumes, and
+  # a swipe down turns the screen off. (restart)
+  touch: true
+  # A mouse plugged into the Pi. There is no pointer on the screen: each
+  # button does one thing, wherever the mouse is. Off by default; a stray
+  # mouse should not skip pictures. (restart)
+  mouse: false
+  # What a click with the left button does, while the mouse is switched on.
+  # (restart)
+  mouse_left: next
+  # What a click with the right button does, while the mouse is switched on.
+  # (restart)
+  mouse_right: previous
   gpio_buttons: {}        # BCM pin numbers, e.g. {"next": 17, "pause": 27}. (restart)
   gpio_pull_up: true      # Buttons wired to ground, which is the usual way. (restart) (advanced)
   wake_on_input: true     # Any button press turns the screen back on. (restart)

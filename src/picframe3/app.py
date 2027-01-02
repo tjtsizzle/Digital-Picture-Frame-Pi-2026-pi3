@@ -12,7 +12,7 @@ import time
 from datetime import datetime
 from typing import Any
 
-from . import __version__, screens, uischema, usb
+from . import __version__, backup, phone, screens, uischema, usb
 from . import settings as settings_module
 from .config import Config, set_time_locale
 from .control import tv as tv_module
@@ -23,6 +23,7 @@ from .gfx import Renderer, create_backend, transitions
 from .gfx import overlays as overlay_builders
 from .gfx.textstyle import TextStyle
 from .health import Health, serial_number
+from .install import install_hint
 from .library.ai_tags import AiTags
 from .library.db import Library, Record
 from .library.digest import file_digest
@@ -147,6 +148,10 @@ class PicFrame:
         #: countdown to carry on (started paused, or another picture went up
         #: while paused) and the picture gets a full interval.
         self._paused_remaining: float | None = None
+        #: When a pause ends by itself.  Only a pause that was given a length
+        #: has one -- a guest's (picframe3.control.guest); everybody else's
+        #: lasts until somebody resumes.
+        self._pause_until: float | None = None
         self.show_info = True
         self.display_on = True
         self._clock_minute: str | None = None
@@ -165,7 +170,17 @@ class PicFrame:
         self._usb_present: bool | None = None
         self._usb_pending = False
         self._usb_checked_at = 0.0
+        #: Backups to a USB stick (issue #43).
+        self.backups = backup.Backups(self)
         self._overlay_mtime: float | None = None
+        #: The row the caption band starts at, while there is one, and the QR
+        #: code that is up: what it says and where, or None.
+        self._info_top: int | None = None
+        self._qr_drawn: tuple | None = None
+        self._qr_layout: tuple | None = None
+        self._qr_check_at = 0.0
+        #: What the codes open: no password on these, so they run out.
+        self.save_links = phone.SaveLinks()
         self._location_pending: set[int] = set()
         #: The capture every waiting caller shares, so two open browser tabs
         #: asking for a screenshot at the same moment cost one read-back rather
@@ -217,7 +232,8 @@ class PicFrame:
         # them -- but somebody who turns that off to index a folder beginning
         # with a dot would otherwise find every photograph they have ever
         # removed back in the library, out of .stversions.
-        for name in (".stfolder", ".stversions"):
+        # A backup on a stick holds the frame's own pictures a second time.
+        for name in (".stfolder", ".stversions", usb.BACKUP_FOLDER):
             if name not in exclude:
                 exclude.append(name)
         return exclude
@@ -376,6 +392,7 @@ class PicFrame:
                 bevel_width=v.mat_bevel_width,
                 light=v.mat_light,
                 tolerance=v.mat_tolerance,
+                spread_pairs=bool(v.mat_spread_pairs),
             ),
             portrait_pairs=self.pairs_fit(self.config.slideshow.portrait_pairs),
             mat_videos=bool(v.mat_videos),
@@ -849,6 +866,7 @@ class PicFrame:
 
     def _build_info_overlay(self, group: list[Record]) -> None:
         assert self.renderer is not None
+        self._info_top = None
         if not self.show_info or not self.config.viewer.show_text:
             self.renderer.set_overlay("info", None)
             return
@@ -871,12 +889,15 @@ class PicFrame:
                              self.config.viewer.text_opacity),
             scrim_opacity=self.config.viewer.text_scrim,
             separator=self.config.viewer.text_separator,
+            background=self.config.viewer.text_background,
+            pictures=self.slideshow.current_columns,
         )
         if placement is None:
             self.renderer.set_overlay("info", None)
             return
         self.renderer.set_overlay("info", placement.image, x=placement.x, y=placement.y,
                                   alpha=0.0, z=10)
+        self._info_top = placement.y
 
     def _peek_seconds(self, payload: dict[str, Any] | None = None) -> float:
         """How long a caption asked for by hand stays up.
@@ -963,6 +984,8 @@ class PicFrame:
                     extra=extra,
                     position=self.config.viewer.clock_position,
                     offset_pct=tuple(self.config.viewer.clock_offset_pct),
+                    background=self.config.viewer.clock_background,
+                    background_opacity=self.config.viewer.text_scrim,
                 )
                 if placement is not None:
                     renderer.set_overlay("clock", placement.image, x=placement.x,
@@ -974,6 +997,7 @@ class PicFrame:
             self._dirty = True
 
         self._tick_user_overlay()
+        self._tick_pause_qr(now)
 
     def _clock_extra(self) -> str:
         """A second line under the time, taken from a file anything can write."""
@@ -987,6 +1011,47 @@ class PicFrame:
             except OSError:
                 continue
         return ""
+
+    def _tick_pause_qr(self, now: float) -> None:
+        """The QR code that hands the picture to a phone, while paused."""
+        viewer = self.config.viewer
+        paths = tuple(r.path for r in self.current[:2] if r.id is not None)
+        if not (viewer.pause_qr and self.paused and paths):
+            self._show_pause_qr(None)
+            self._qr_layout = None
+            return
+        at_top = (viewer.show_clock and overlay_builders.normalise_position(
+            viewer.clock_position) == "BR")
+        layout = (paths, self.screen_size, self._info_top, at_top)
+        if layout == self._qr_layout and now < self._qr_check_at:
+            return
+        # Asked again every few seconds even when nothing has moved: a frame
+        # paused for an evening can lose its Wi-Fi or be given a new address,
+        # and the code on the screen would then lead nowhere.  Asking for the
+        # word again is also what keeps the link alive while it is up.
+        self._qr_layout = layout
+        self._qr_check_at = now + 5.0
+        url = phone.page_url(self.config.http, self.save_links.word(paths))
+        self._show_pause_qr((url, *layout[1:]) if url else None)
+
+    def _show_pause_qr(self, wanted: tuple | None) -> None:
+        if wanted == self._qr_drawn:
+            return
+        self._qr_drawn = wanted
+        self._dirty = True
+        if wanted is None:
+            self.renderer.set_overlay("pause_qr", None)
+            return
+        url, size, floor, at_top = wanted
+        try:
+            placement = overlay_builders.qr_code(url, size, floor=floor, top=at_top)
+        except ImportError:
+            self.renderer.set_overlay("pause_qr", None)
+            _log.warning("the QR code while paused needs segno (%s)",
+                         install_hint("web"))
+            return
+        self.renderer.set_overlay("pause_qr", placement.image, x=placement.x,
+                                  y=placement.y, alpha=1.0, z=30)
 
     def _tick_user_overlay(self) -> None:
         """Watch a PNG on disk so other software can draw on the frame."""
@@ -1053,6 +1118,7 @@ class PicFrame:
             if self.video is not None:
                 self.video.pause(self.paused)
             now = time.monotonic()
+            self._pause_until = self._pause_end(payload, was_paused, now)
             if self.paused and not was_paused:
                 self._paused_remaining = max(0.0, self._next_change_at - now)
             elif was_paused and not self.paused:
@@ -1135,6 +1201,39 @@ class PicFrame:
             self.quit_requested = True
             self._stop.set()
         self._publish()
+
+    def _pause_end(self, payload: dict, was_paused: bool, now: float) -> float | None:
+        """When the pause that has just been asked for ends, or ``None``.
+
+        ``{"seconds": 600}`` gives it a length.  Asking again starts that
+        length afresh, and a plain pause on top of it makes it a pause without
+        an end.  The other way round it is left alone: a guest who presses
+        Pause on a frame its owner has paused does not get to restart it.
+        """
+        if not self.paused:
+            return None
+        try:
+            seconds = float(payload.get("seconds") or 0)
+        except (TypeError, ValueError):
+            seconds = 0.0
+        if not 0 < seconds < float("inf"):
+            return None
+        if was_paused and self._pause_until is None:
+            return None
+        return now + seconds
+
+    @property
+    def pause_left(self) -> float | None:
+        """Seconds until the pause ends by itself; ``None`` if it does not."""
+        if self._pause_until is None:
+            return None
+        return max(0.0, self._pause_until - time.monotonic())
+
+    def _end_timed_pause(self, now: float) -> None:
+        if self._pause_until is not None and now >= self._pause_until:
+            self._pause_until = None
+            _log.info("the pause is over; carrying on")
+            self.bus.submit(Command(Action.RESUME, source="timer"))
 
     # ------------------------------------------------------------------
     # Which pictures are in the running
@@ -1955,6 +2054,9 @@ class PicFrame:
     # ------------------------------------------------------------------
     async def _maintenance_loop(self) -> None:
         cfg = self.config
+        loop_ = asyncio.get_running_loop()
+        self.backups.restart = lambda: self.bus.submit_threadsafe(
+            loop_, Command(Action.RESTART, source="restore"))
         self.setup_tv()
         if (self.tv is not None and cfg.power.enabled and cfg.power.schedule
                 and self.power.display_should_be_on() and _just_booted()):
@@ -1988,6 +2090,7 @@ class PicFrame:
             await asyncio.sleep(1.0)
             now = time.monotonic()
 
+            self._end_timed_pause(now)
             self.apply_power_schedule()
             self._apply_motion()
             # Only while the screen is meant to be showing something.  On a
@@ -2006,6 +2109,11 @@ class PicFrame:
             if now - self._usb_checked_at >= USB_CHECK_SECONDS:
                 self._usb_checked_at = now
                 await self._check_usb()
+                try:
+                    await asyncio.get_running_loop().run_in_executor(
+                        None, self.backups.look)
+                except Exception as exc:    # a bad stick never stops the frame
+                    _log.warning("could not look for a backup stick: %s", exc)
 
             if cfg.library.rescan_interval > 0 and now - last_scan > cfg.library.rescan_interval:
                 last_scan = now
@@ -2392,6 +2500,7 @@ class PicFrame:
 
     def shutdown(self) -> None:
         _log.info("shutting down")
+        self.backups.cancel()
         # Hand the screen back switched on.  Stopping the service during an
         # off-period used to leave the monitor in DPMS-off with no console
         # either, which from the sofa is indistinguishable from a dead Pi.

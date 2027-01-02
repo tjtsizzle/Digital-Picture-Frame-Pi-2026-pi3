@@ -183,6 +183,21 @@ def open_oriented(path: str, *, target: tuple[int, int] | None = None,
     return img
 
 
+def _flatten(img: Image.Image, background: tuple[int, int, int]) -> Image.Image:
+    """*img* without its transparency, the background showing through instead.
+
+    A plain ``convert("RGB")`` would drop the alpha channel and put on the wall
+    whatever colour the file happens to store under its see-through parts.
+    """
+    if img.mode == "RGB":
+        return img
+    if img.mode != "RGBA":
+        return img.convert("RGB")
+    canvas = Image.new("RGB", img.size, background)
+    canvas.paste(img, (0, 0), img)
+    return canvas
+
+
 def _fit_cover(img: Image.Image, size: tuple[int, int]) -> Image.Image:
     return ImageOps.fit(img, size, method=Image.LANCZOS, centering=(0.5, 0.42))
 
@@ -314,6 +329,7 @@ def _on_backdrop(pictures: Sequence[Image.Image], size: tuple[int, int],
     x = (size[0] - sum(widths) - 2 * border * len(widths) - margin * (len(widths) - 1)) // 2
     y = (size[1] - height) // 2
     boxes = []
+    columns = []
     for picture, width in zip(pictures, widths, strict=True):
         if border > 0:
             back.paste(tuple(opts.blur_border_color),
@@ -324,6 +340,7 @@ def _on_backdrop(pictures: Sequence[Image.Image], size: tuple[int, int],
         boxes.append(((x + half, y - border + half,
                        x + 2 * border + width - half, y + height + border - half), scale))
         left = x + border
+        columns.append((left / size[0], (left + width) / size[0]))
         x += width + 2 * border + margin
     if style is not None:
         layer = border_module.draw(size, boxes, style, topper=opts.border_topper,
@@ -332,6 +349,9 @@ def _on_backdrop(pictures: Sequence[Image.Image], size: tuple[int, int],
         if len(pictures) == 1:
             # A video is drawn over its window, so it needs this part again.
             back.info["picframe3_decor"] = layer.crop((left, y, left + widths[0], y + height))
+    if len(pictures) > 1:
+        # Each caption goes under its own picture.
+        back.info["picframe3_columns"] = columns
     if len(pictures) == 1:
         # Where the picture itself sits, as fractions: a video plays in there.
         back.info["picframe3_window"] = (left / size[0], y / size[1],
@@ -360,7 +380,27 @@ def pair_portraits(a: Image.Image, b: Image.Image, gap: int = 12,
     canvas = Image.new("RGB", (a2.width + b2.width + gap, target_h), background)
     canvas.paste(a2, (0, 0))
     canvas.paste(b2, (a2.width + gap, 0))
+    canvas.info["picframe3_pair"] = [(0, a2.width), (a2.width + gap, canvas.width)]
     return canvas
+
+
+def _pair_columns(pair: Sequence[tuple[int, int]], source: tuple[int, int],
+                  target: tuple[int, int], fit: str) -> list[tuple[float, float]]:
+    """Where the two pictures of a merged pair end up on the screen.
+
+    Left and right edge of each, as fractions of the screen's width, so that
+    each caption can go under its own picture (issue #42).  Every layout keeps
+    the pair in the middle from side to side and differs only in how large it
+    makes it.  Empty when the pan moves them along: there is no one place then.
+    """
+    across, down = target[0] / source[0], target[1] / source[1]
+    scale = min(across, down) if fit in ("contain", "blur") else max(across, down)
+    width = source[0] * scale
+    if fit == "pan" and width > target[0] + 1:
+        return []
+    left = (target[0] - width) / 2
+    return [(max(0.0, (left + a * scale) / target[0]), min(1.0, (left + b * scale) / target[0]))
+            for a, b in pair]
 
 
 def pick_auto_fit(choices: Sequence[str], seed: str = "") -> str:
@@ -476,6 +516,9 @@ def prepare(
             loaded.append(img)
     if not loaded:
         return None
+    # Once, here, so that none of the layouts below ever meets a fourth
+    # channel: the blurred one cannot mix RGBA with RGB at all (issue #39).
+    loaded = [_flatten(img, opts.background) for img in loaded]
 
     style = opts.mat_style
     fit = opts.fit
@@ -498,8 +541,10 @@ def prepare(
         for img in loaded:
             img.close()
         return out
+    pair: list[tuple[int, int]] = []
     if len(loaded) > 1 and fit != "mat":
         merged = pair_portraits(loaded[0], loaded[1], background=opts.background)
+        pair = merged.info["picframe3_pair"]
         loaded = [merged]
 
     # Guard against blowing up a thumbnail to fill a 4K panel.
@@ -525,6 +570,12 @@ def prepare(
     # honest answer -- which of the five paths above ran -- is otherwise
     # invisible from the outside.
     out.info["picframe3_fit"] = fit
+    if pair:
+        out.info["picframe3_columns"] = _pair_columns(pair, src.size, target, fit)
+    elif len(loaded) > 1:
+        out.info["picframe3_columns"] = [
+            (x / out.width, (x + w) / out.width)
+            for x, _y, w, _h in out.info["picframe3_windows"]]
 
     for img in loaded:
         if img is not out:

@@ -8,7 +8,7 @@ Every control surface produces the same command. The actions are:
 |---|---|---|
 | `next`, `previous` | — | move through the playlist |
 | `reshuffle` | — | start a new round now, in a new order |
-| `pause`, `resume`, `toggle_pause` | — | hold the current picture |
+| `pause`, `resume`, `toggle_pause` | — | hold the current picture. `pause` takes an optional `seconds`, after which the slideshow carries on by itself; a pause without it has no end, and is not given one by a later `pause` with it |
 | `jump` | `{"id": 42}` or `{"path": "/…/a.jpg"}` | show a specific picture |
 | `delete` | — | move the current picture to `library.deleted_folder` |
 | `display_on`, `display_off`, `display_toggle` | — | panel power (DRM DPMS) |
@@ -54,7 +54,8 @@ authentication as everything else — point any OpenAPI client at it.
 | GET | `/api/library/photos?q=&limit=&offset=&selected=1` | list, full-text search, or exactly what the slideshow is drawing from |
 | GET | `/api/library/photo/{id}` | one record |
 | GET | `/api/library/photo/{id}/thumb` | JPEG thumbnail, cacheable |
-| GET | `/api/library/photo/{id}/file` | the original file |
+| GET | `/api/library/photo/{id}/file` | the original file; `?download=1` sends it as a download under its own name |
+| GET | `/save/{word}`, `/save/{word}/{1 or 2}/file`, `/save/{word}/{1 or 2}/thumb` | the page behind the QR code of a paused frame (`viewer.pause_qr`): one picture or a portrait pair, to save on a phone. **No password**, even when the web interface has one: `word` is random, comes only from the code on the screen, opens only those pictures, and stops working an hour after they have left the frame, after a restart, or when the setting is switched off |
 | GET | `/api/duplicates?limit=` | the last duplicate check: `state` (`idle`, `running`, `done`, `failed`), progress, and the groups of identical files, the suggested copy to keep first in each |
 | POST | `/api/duplicates/scan` | start a check for identical files (only files that share their size are read); `started` is false if one is already running |
 | POST | `/api/duplicates/remove` | `{"groups": [{"keep": id, "remove": [id, ...]}]}` or `{"all": true}`: keep one copy, move the others to the deleted folder; refused with 403 when `http.allow_delete` is off |
@@ -264,6 +265,50 @@ curl -XPOST http://frame.local:9000/api/command \
      -d '{"action":"set_config","key":"slideshow.transition","value":"zoom"}'
 curl -N http://frame.local:9000/api/events
 ```
+
+### The page for guests
+
+With `guest.enabled`, `/add` is a page where a guest adds a photograph and sees
+it on the frame. **These addresses never ask for the login**, so they do only
+this. They answer 404 while the setting is off.
+
+| method | path | |
+|---|---|---|
+| GET | `/add` | the page. `/add/` and `/Add` lead there too |
+| GET | `/add/status` | whether the slideshow is paused, `pause_left` in seconds (`null`: no end), whether the screen is on, whether guests may control it, the largest file, the endings taken |
+| PUT | `/add/photo?name=a.jpg` | one picture or video as the request body, into the same folder and under the same limit as `/api/upload`, but without that switch. Answers `{"status", "name", "ticket"}` |
+| POST | `/add/show/{ticket}` | put that picture on the frame now. Only what was added here since the frame started has a ticket; 409 with the reason when it cannot be shown |
+| POST | `/add/control/previous`, `/next`, `/pause`, `/resume` | 403 when `guest.allow_controls` is off. This pause lasts ten minutes |
+
+The owner's side is behind the login like everything else: `GET /api/guest` is
+the address and the QR code as SVG, `GET /api/guest/card` the card to print.
+
+### The backup on a USB stick
+
+| method | path | |
+|---|---|---|
+| GET | `/api/backup` | `stick.kind` (`none`, `new`, `ours`, `other`) with the free space and the days on it, `on`, `running` (`backup`, `restore` or empty) with `progress`, `last`, `error`, and `stale` after five weeks without one |
+| POST | `/api/backup/use` | use the stick that is in for this frame from now on, and start. Another frame's backup on it is renamed, not deleted |
+| POST | `/api/backup/start` | back up now |
+| POST | `/api/backup/stop` | no more backups; what is on the stick stays |
+| POST | `/api/backup/restore` | `{"name": "frame-2026-12-29.zip"}` → bring that day back and restart. Pictures are only added |
+
+| POST | `/api/backup/sync/use` | `{"device_id": "…"}` → send a small file a day to that paired device, by Syncthing |
+| POST | `/api/backup/sync/start`, `/sync/stop` | write today's file now; stop sending |
+| PUT | `/api/backup/file` | one `frame-….zip` as the request body, up to 512 MB. Changes nothing yet: `file` in the answer says which frame and day it is from, and how many of its pictures are here |
+| POST | `/api/backup/file/restore`, `/file/drop` | use that file, settings and tags only, and restart; or forget it |
+
+`sync` in the status has `needs` (`syncthing`, `answer`, `device`, or empty when
+it can be used), the `devices` to choose from with what each would be missing,
+and whether the chosen one has `accepted` the folder and is `complete`.
+`foreign` counts what is in the folder on that computer that did not come from
+the frame (0 up to a handful), and `in_pictures` is the folder among the shared
+pictures where the backup files were found, or `null`: both mean that the folder
+was accepted in the wrong place. `folder_id` is what to enter to add it by hand.
+
+The `POST`s answer 409 with the reason in `detail` when there is no stick, it
+cannot be written, or the frame is still busy. There is no download:
+the backup contains the passwords, and the page has no login unless you set one.
 
 ## MCP
 

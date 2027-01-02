@@ -2,6 +2,70 @@
 
 Generated from the commit messages by `tools/gen_changelog.py`. Do not edit by hand.
 
+## 3.48.1 (2026-12-31)
+
+- The frame finds Syncthing again when its web page uses HTTPS ([#43](https://github.com/sapnho/Digital-Picture-Frame-Pi-2026/issues/43))
+
+## 3.48.0 (2026-12-31)
+
+- Saving a picture with the QR code no longer asks for the password ([#36](https://github.com/sapnho/Digital-Picture-Frame-Pi-2026/issues/36))
+
+## 3.47.0 (2026-12-31)
+
+- The Backup page explains step by step how to accept the Syncthing backup folder, and says so when it is in the wrong place ([#43](https://github.com/sapnho/Digital-Picture-Frame-Pi-2026/issues/43))
+
+## 3.46.3 (2026-12-31)
+
+- Previous, Pause and Next are always on the guest page when guests may control the slideshow ([#38](https://github.com/sapnho/Digital-Picture-Frame-Pi-2026/issues/38))
+
+## 3.46.2 (2026-12-31)
+
+- The guest page also opens at /add/ and /Add instead of answering "Not Found" ([#38](https://github.com/sapnho/Digital-Picture-Frame-Pi-2026/issues/38))
+
+## 3.46.1 (2026-12-30)
+
+- The Backup page says to keep the Syncthing backup folder outside the picture folder ([#43](https://github.com/sapnho/Digital-Picture-Frame-Pi-2026/issues/43))
+
+## 3.46.0 (2026-12-29)
+
+- Back up the settings and tags through Syncthing when the USB ports are out of reach ([#43](https://github.com/sapnho/Digital-Picture-Frame-Pi-2026/issues/43))
+
+## 3.45.0 (2026-12-29)
+
+- Back up the frame to a USB stick, and bring everything back on a new SD card ([#43](https://github.com/sapnho/Digital-Picture-Frame-Pi-2026/issues/43))
+
+## 3.44.0 (2026-12-29)
+
+- Captions of a portrait pair sit under their own pictures, and pairs can be spread evenly ([#42](https://github.com/sapnho/Digital-Picture-Frame-Pi-2026/issues/42))
+
+## 3.43.0 (2026-12-29)
+
+- A dark box behind the caption and the clock, for bright pictures ([#41](https://github.com/sapnho/Digital-Picture-Frame-Pi-2026/issues/41))
+
+## 3.42.0 (2026-12-28)
+
+- Guests can add a photo from their phone and see it on the frame right away ([#38](https://github.com/sapnho/Digital-Picture-Frame-Pi-2026/issues/38))
+
+## 3.41.1 (2026-12-28)
+
+- PNGs with a transparency layer no longer break the blurred background ([#39](https://github.com/sapnho/Digital-Picture-Frame-Pi-2026/issues/39))
+
+## 3.41.0 (2026-12-22)
+
+- A QR code while paused lets a phone save the picture on the frame ([#36](https://github.com/sapnho/Digital-Picture-Frame-Pi-2026/issues/36))
+
+## 3.40.0 (2026-12-22)
+
+- Choose what the left and right mouse buttons do ([#35](https://github.com/sapnho/Digital-Picture-Frame-Pi-2026/issues/35))
+
+## 3.39.2 (2026-12-22)
+
+- A USB stick that reports itself as ATA is mounted too ([#4](https://github.com/sapnho/Digital-Picture-Frame-Pi-2026/issues/4))
+
+## 3.39.1 (2026-12-22)
+
+- After a library change the picture on screen is not shown a second time ([#34](https://github.com/sapnho/Digital-Picture-Frame-Pi-2026/issues/34))
+
 ## 3.39.0 (2026-12-17)
 
 - Captions in Chinese, Japanese, Korean, Thai and Indic scripts show real letters instead of empty boxes

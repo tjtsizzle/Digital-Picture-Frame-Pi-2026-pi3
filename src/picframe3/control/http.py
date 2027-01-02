@@ -17,6 +17,7 @@ caller.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import functools
 import ipaddress
 import json
@@ -29,11 +30,13 @@ import time
 from typing import Any
 from urllib.parse import urlsplit
 
+from .. import phone
 from .. import upload as upload_module
 from ..config import HttpConfig
 from ..events import Action, Command
 from ..install import install_hint
 from ..library.db import folder_matches, like_escape
+from . import guest
 
 _log = logging.getLogger(__name__)
 
@@ -94,6 +97,8 @@ THUMB_SIZE = (480, 480)
 #: and with ``Restart=always`` in the unit file that is a restart loop rather
 #: than a single crash.  Nothing this API accepts is remotely near a megabyte.
 MAX_BODY_BYTES = 1024 * 1024
+#: The settings and the index of a very large library, zipped.
+MAX_BACKUP_BYTES = 512 * 1024 * 1024
 
 #: How many requests uvicorn will have in flight at once.  Past this it answers
 #: 503 rather than opening another connection, so a burst costs a rejection
@@ -446,8 +451,11 @@ class HttpServer:
         api.add_middleware(_LocalNetworkGuard, max_body=MAX_BODY_BYTES,
                            allowed_hosts=self.allowed_hosts(),
                            allowed_origins=origins,
-                           path_limits={"/api/upload":
-                                        lambda: upload_module.limit_bytes(self.app.config)})
+                           path_limits={
+                               **dict.fromkeys(
+                                   ("/api/upload", guest.UPLOAD_PATH),
+                                   lambda: upload_module.limit_bytes(self.app.config)),
+                               "/api/backup/file": lambda: MAX_BACKUP_BYTES})
 
         auth = self._auth_dependency()
         guard = [Depends(auth)] if auth else []
@@ -614,12 +622,16 @@ class HttpServer:
 
             borders = await _in_thread(border.options, self.app.border_folder(),
                                        viewer.border_style)
-            return schema(self.app.config,
-                          extra_options={"folders": options, "locales": languages,
-                                         "backgrounds": await _in_thread(
-                                             backgrounds.listing,
-                                             self.app.config.library.picture_folders),
-                                         "borders": borders})
+            built = schema(self.app.config,
+                           extra_options={"folders": options, "locales": languages,
+                                          "backgrounds": await _in_thread(
+                                              backgrounds.listing,
+                                              self.app.config.library.picture_folders),
+                                          "borders": borders})
+            for job in built["jobs"]:
+                if job["name"] == "backup":
+                    job["alert"] = self.app.backups.alert()
+            return built
 
         @api.patch("/api/config", dependencies=guard)
         async def patch_config(body: dict, persist: bool = Query(False)):
@@ -816,6 +828,96 @@ class HttpServer:
                 raise HTTPException(400, str(exc)) from exc
             return await _in_thread(sync_module.status, self.app.config)
 
+        # -- the backup on a USB stick ------------------------------------
+        async def _backup(action, *args):
+            from ..backup import BackupError
+
+            try:
+                await _in_thread(action, *args)
+            except BackupError as exc:
+                raise HTTPException(409, str(exc)) from exc
+            return await _in_thread(self.app.backups.status)
+
+        @api.get("/api/backup", dependencies=guard)
+        async def backup_status():
+            """Which stick is in, how the last backup went, what is running."""
+            return await _in_thread(self.app.backups.status)
+
+        @api.post("/api/backup/use", dependencies=guard)
+        async def backup_use():
+            """Use the stick that is in for this frame's backups, from now on.
+
+            Another frame's backup on it is renamed, never deleted.
+            """
+            return await _backup(self.app.backups.use)
+
+        @api.post("/api/backup/start", dependencies=guard)
+        async def backup_start():
+            return await _backup(self.app.backups.start)
+
+        @api.post("/api/backup/stop", dependencies=guard)
+        async def backup_stop():
+            """No more backups.  What is on the stick stays."""
+            return await _backup(self.app.backups.stop_using)
+
+        @api.post("/api/backup/restore", dependencies=guard)
+        async def backup_restore(body: dict | None = None):
+            """Bring ``{"name": "frame-2026-12-29.zip"}`` back, then restart.
+
+            Pictures are only added.  The settings and the index are replaced
+            by the ones in the backup, at the restart.
+            """
+            return await _backup(self.app.backups.start_restore,
+                                 str((body or {}).get("name") or ""))
+
+        @api.post("/api/backup/sync/use", dependencies=guard)
+        async def backup_sync_use(body: dict | None = None):
+            """Send a small file a day to ``{"device_id": …}``, by Syncthing."""
+            return await _backup(self.app.backups.sync.use,
+                                 str((body or {}).get("device_id") or ""))
+
+        @api.post("/api/backup/sync/start", dependencies=guard)
+        async def backup_sync_start():
+            return await _backup(self.app.backups.sync.start)
+
+        @api.post("/api/backup/sync/stop", dependencies=guard)
+        async def backup_sync_stop():
+            return await _backup(self.app.backups.sync.stop_using)
+
+        @api.put("/api/backup/file", dependencies=guard)
+        async def backup_file(request: Request):
+            """One ``frame-….zip`` as the request body.  Nothing changes yet:
+            the answer says what is in it (``file``), and ``…/restore`` uses it."""
+            from ..backup import BackupError, new_upload
+
+            if not self.app.backups.available:
+                raise HTTPException(409, "Backups are made by screen 1. Open its page.")
+            path = await _in_thread(new_upload)
+            loop = asyncio.get_running_loop()
+            try:
+                with open(path, "wb") as out:
+                    async for chunk in upload_module._chunks(request, "The file"):
+                        await loop.run_in_executor(None, out.write, chunk)
+                await _in_thread(self.app.backups.take_file, path)
+            except BaseException as exc:
+                with contextlib.suppress(OSError):
+                    os.unlink(path)
+                if isinstance(exc, BackupError):
+                    raise HTTPException(409, str(exc)) from exc
+                if isinstance(exc, upload_module.UploadError):
+                    raise HTTPException(exc.status, exc.message) from exc
+                raise
+            return await _in_thread(self.app.backups.status)
+
+        @api.post("/api/backup/file/restore", dependencies=guard)
+        async def backup_file_restore():
+            """Use the uploaded file: settings and index only, then restart."""
+            return await _backup(self.app.backups.restore_file)
+
+        @api.post("/api/backup/file/drop", dependencies=guard)
+        async def backup_file_drop():
+            return await _backup(self.app.backups.drop_file)
+
         # -- pictures dropped on the page ---------------------------------
         @api.get("/api/upload", dependencies=guard)
         async def upload_status():
@@ -937,14 +1039,76 @@ class HttpServer:
                 os.path.join(backgrounds.folder(folders), name), False, versioned=bool(v))
 
         @api.get("/api/library/photo/{file_id}/file", dependencies=guard)
-        async def original(file_id: int):
+        async def original(file_id: int, download: bool = Query(False)):
             record = await _in_thread(self.app.library.get, file_id)
             if record is None or not os.path.exists(record.path):
                 raise HTTPException(404, "not found")
             # No pixel budget here on purpose: this copies bytes off the disk
             # and never decodes them, so a 500-megapixel TIFF costs the frame
             # nothing but the read.
-            return FileResponse(record.path)
+            #
+            # A name makes it an attachment, which a phone saves; without one
+            # the browser shows it.
+            return FileResponse(record.path, filename=(
+                os.path.basename(record.path) if download else None))
+
+        # -- the page behind the QR code of a paused frame -------------
+        # viewer.pause_qr.  No login on these three, on purpose: the word in
+        # the address is the key.  It opens the pictures that were on the
+        # frame with the code and nothing else, and it runs out; see
+        # phone.SaveLinks.  Switching the code off shuts the links at once.
+        def linked(word: str) -> dict[int, Any]:
+            """The pictures behind a word, by their place in it.  On a thread."""
+            library = self.app.library
+            if library is None or not self.app.config.viewer.pause_qr:
+                return {}
+            found = {}
+            for number, path in enumerate(self.app.save_links.paths(word), 1):
+                record = library.by_path(path)
+                if record is not None and not record.held and os.path.exists(path):
+                    found[number] = record
+            return found
+
+        async def linked_or_404(word: str, number: int) -> Any:
+            record = (await _in_thread(linked, word)).get(number)
+            if record is None:
+                raise HTTPException(404, "This link no longer works.")
+            return record
+
+        @api.get(phone.PAGE_PATH + "/{word}")
+        async def save_page(word: str):
+            records = await _in_thread(linked, word)
+            return Response(phone.page(word, records),
+                            status_code=200 if records else 404,
+                            media_type="text/html; charset=utf-8",
+                            headers={"Cache-Control": "no-store"})
+
+        @api.get(phone.PAGE_PATH + "/{word}/{number}/file")
+        async def save_file(word: str, number: int, download: bool = Query(False)):
+            record = await linked_or_404(word, number)
+            return FileResponse(record.path, filename=(
+                os.path.basename(record.path) if download else None))
+
+        @api.get(phone.PAGE_PATH + "/{word}/{number}/thumb")
+        async def save_thumb(word: str, number: int):
+            record = await linked_or_404(word, number)
+            return await _thumbnail_response(record.path, bool(record.is_video),
+                                             versioned=False)
+
+        # -- the page for guests ---------------------------------------
+        # The page itself is in control/guest.py, and has no login.  These two
+        # are the owner's side of it: the address, and the card to print.
+        @api.get("/api/guest", dependencies=guard)
+        async def guest_info():
+            return phone.guest_info(self.app.config)
+
+        @api.get("/api/guest/card", dependencies=guard, include_in_schema=False)
+        async def guest_card():
+            return Response(phone.guest_card(self.app.config),
+                            media_type="text/html; charset=utf-8",
+                            headers={"Cache-Control": "no-store"})
+
+        guest.add_routes(api, self)
 
         # -- duplicates ------------------------------------------------
         # Identical files only, found in a thread of their own; the page asks

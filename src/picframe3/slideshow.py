@@ -68,6 +68,8 @@ class SlideshowController:
         self.current: list[Record] = []
         #: How that picture was laid out (cover/contain/blur/mat), for the API.
         self.current_fit = ""
+        #: Where the two pictures of a pair are; see PreparedSlide.columns.
+        self.current_columns: list[tuple[float, float]] = []
         self.next_change_at = 0.0
         self._video_progress: tuple[float, float] | None = None
         self.slide_started = 0.0
@@ -149,6 +151,14 @@ class SlideshowController:
                     # back, and hiding it would not be.
                     _log.warning("%s (viewer.max_decode_megapixels)", too_big)
                     continue
+                except Exception:
+                    # A fault of ours rather than of the file, so the picture
+                    # is stepped over but not hidden: a fixed version has to
+                    # bring it back.  Let out of here, it would end the render
+                    # loop when it is the first picture after a start, and in
+                    # name order every restart begins with it again (#39).
+                    _log.exception("could not lay out %s; skipping it", group[0].path)
+                    continue
                 if prepared is not None:
                     self._show(group, prepared, initial=initial)
                     return
@@ -213,6 +223,9 @@ class SlideshowController:
                 # stays in the library and comes back when the setting changes.
                 _log.warning("%s (viewer.max_decode_megapixels)", too_big)
                 return
+            except Exception:
+                _log.exception("could not lay out %s", group[0].path)
+                return
             if prepared is None:
                 _log.warning("cannot show %s", group[0].path)
                 self.library.set_hidden(group[0].id, True)
@@ -231,6 +244,7 @@ class SlideshowController:
         self.placeholder_shown = False
         self.current = group
         self.current_fit = prepared.fit
+        self.current_columns = prepared.columns
         kenburns = cfg.slideshow.kenburns and not prepared.is_video
         texture = Texture.from_image(
             prepared.image, srgb=True, mipmap=not prepared.is_video
