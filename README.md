@@ -1,5 +1,13 @@
 # picframe3 for Raspberry Pi 3
 
+> **This is the beta branch, for testing.** It brings in picframe3 3.48.1's new features and has not been tried on a real frame yet. Install it with:
+>
+> ```bash
+> curl -fsSL https://raw.githubusercontent.com/tjtsizzle/Digital-Picture-Frame-Pi-2026-pi3/pi3-beta/packaging/install.sh | PICFRAME_BRANCH=pi3-beta bash
+> ```
+>
+> For the tested version, use the `pi3` branch.
+
 **A port of [picframe3](https://github.com/sapnho/Digital-Picture-Frame-Pi-2026)
 to the Raspberry Pi 3, 2 and Zero 2 W at 1080p**, with a few additions.
 
